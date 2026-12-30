@@ -4036,3 +4036,13 @@ script, the numbers computed for the chapters, and their commits.
 | `e2e_fifth_run/commit_paths.py` | One fix of the fifth run committed through a temporary index on top of main: the files named whole from the working tree, each only if HEAD's blob is still the one the fix was made on. Arguments: the message file, then `PATH=BASE_BLOB` pairs, `--update` to move main. | Historical |
 | `e2e_fifth_run/webgl_off_run.py` | Runs one of the render checks with WebGL turned off in its browser (`--disable-3d-apis`), to see the parts that need WebGL2 skipped with their reason on a computer whose browser has it. Arguments: the repository root, the check's name, its own arguments. | The check's output |
 | `e2e_fifth_run/edit_fifth_run_note.py` | The fifth run in Section 37.5 and these rows. Argument: the repository root. | Historical |
+
+## What each program of the release carries (`package_size/`, plan Section 178)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `package_size/relink_with_map.ps1` | Relinks the Windows package build's `engine.exe`, `fft_wisdom.exe` and `gateway.exe` with the linker's map (`/MAP`) into a folder of its own, from the build's own link commands (`ninja -t commands`); the build's programs are left as they are. Argument: `-Out` the folder. | The three programs and their `.map` files |
+| `package_size/size_by_library.py` | What each library brings into each program, from the maps: every symbol's extent to the next, summed by library and grouped (FFTW, HDF5, zlib-ng, zlib, the runtime, the program's own code); `.bss` and absolute symbols left out. Argument: the folder. | Its printed lines, in Table 406 |
+| `package_size/fig_program_sizes.py` | Figure 519, the three programs as stacked bars by library group, from the maps. Argument: the folder. | `figures/framework_program_sizes.png` |
+| `package_size/section178.md` | The text of plan Section 178 as appended. | Historical |
+| `package_size/commit_section178.py` | Section 178, these rows and the git-ignore line, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
