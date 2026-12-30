@@ -236,10 +236,14 @@ fi
 # for the app: its parts, its runtime and the licence that applies without FFTW (Section 159.47).
 cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF -DFOR_ANDROID=ON \
     -P "$root/packaging/web_licenses.cmake"
+# The application id for the manifest and for the resource table alike: the Java code looks its icons up by name in
+# the app's own package (getIdentifier(name, type, getPackageName())), which finds nothing while the table keeps the
+# manifest's own package, scm.app (framework_plan.md, Section 159.58). The resources' ids stay as they are.
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code "$version_code" \
     --version-name "$version_name" \
-    --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode "$work/resources.zip"
+    --rename-manifest-package "$app_id" --rename-resources-package "$app_id" -A "$work/assets" $debug_mode \
+    "$work/resources.zip"
 
 echo "== the JNI bridge and the programs' libraries"
 # libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,

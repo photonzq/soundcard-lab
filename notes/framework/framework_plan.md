@@ -45048,6 +45048,39 @@ name in it is the manifest's label. Nothing else changed: a refusal still starts
 `startPrograms`. The app's Java compiles against API 36's `android.jar` as `build_apk.sh` compiles it, with no new
 warning; no APK was built and nothing was run on the phone.
 
+### 159.58 The console's Expand and Collapse icons drawn blank: the resource table kept the manifest's own package, so the lookup by name found nothing
+
+**What it looked like.** The user saw that the console's Expand icon, and its Collapse icon once expanded, are not
+drawn on the phone, while a tap in their place still expands or collapses the console. The title bar's app icon
+(`showTitleIcon`) is missing for the same reason, silently.
+
+**Why.** The build makes no `R` class, so `MainActivity` takes both icons by name:
+`getResources().getIdentifier(on ? "ic_console_collapse" : "ic_console_expand", "drawable", getPackageName())`, and
+`getIdentifier("ic_launcher", "mipmap", getPackageName())` for the title bar. `getPackageName()` is the application id,
+`org.soundcardlab`, which `build_apk.sh` gives the APK with `aapt2 link --rename-manifest-package`. That option
+"Renames the package in AndroidManifest.xml" (`aapt2 link --help`, build tools 36.0.0) and nothing else: the resource
+table keeps the manifest's own package, `scm.app`. `aapt2 dump resources` of the newest APK on the Linux test computer
+(`soundcardlab-2014-c84f14e2-trial-trimmed.apk`) shows "Package name=scm.app id=7f" beside the application id
+`org.soundcardlab` from `aapt2 dump packagename`. Android's resource lookup by name compares the package named in the
+request with each loaded table's own package name (`AssetManager2::GetResourceId`, frameworks/base/libs/androidfw), so
+`org.soundcardlab:drawable/ic_console_expand` matches no table and `getIdentifier` returns 0. `setExpanded` sets an
+image only for a non-zero id, so the button keeps no image: blank, with its touch target and its listener intact. The
+manifest's own references (`@mipmap/ic_launcher` for the launcher, `@drawable/...` inside the adaptive icon) are
+resource ids, not names, which is why the launcher icon shows.
+
+**The fix.** `build_apk.sh` also passes `--rename-resources-package "$app_id"` ("Renames the package in resources
+table"), so the table's package is the application id that `getPackageName()` returns, and every lookup by name in
+the app's own package finds its resource, now and for any later one. The resources keep their ids (the manifest's icon
+reference is 0x7f020000, `ic_launcher`, before and after), the manifest's class names stay `scm.app.*`, and the Java namespace and the
+intents' action strings (`scm.app.action.START`, `STOP`) are untouched. Checked by linking the app's resources and
+manifest with build tools 36.0.0 both ways on the Linux test computer: with the manifest's option alone the table is
+`scm.app`, with both it is `org.soundcardlab`, the icon's id and the activity's class name the same in both. No APK
+was built and nothing was run on the phone.
+
+**If it recurs.** A blank icon with a working tap points to a lookup by name that returned 0; `aapt2 dump resources`
+of the APK shows the table's package on its first line ("Package name=..."), which must equal the application id of
+`aapt2 dump packagename`, as must the package any `getIdentifier` call names.
+
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 
 Section 30.3 put off the one path shorter than the pass-through's design in the render thread, the full-duplex callback

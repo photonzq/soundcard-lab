@@ -3432,6 +3432,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/commit_159_57.py` | Section 159.57 inserted before Section 160 of HEAD's plan and committed on main through a temporary index with these rows. | Historical |
 | `android_port/edit_mic_refusal_message.py` | Section 159.57, case P1: the console line after a refused microphone true whether or not Android asked, naming Android's settings for the app. Takes a root folder. | Historical |
 | `android_port/commit_159_57_p1.py` | P1 committed on main through a temporary index, with 159.57's paragraph on the user's choice and these rows. | Historical |
+| `android_port/edit_resources_package.py` | Section 159.58: `build_apk.sh` renames the resource table's package to the application id as well (`--rename-resources-package`). Takes a root folder. | Historical |
+| `android_port/commit_159_58.py` | Section 159.58 with the build change, committed on main through a temporary index. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
