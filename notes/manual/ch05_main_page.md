@@ -20,7 +20,8 @@ one page to another.
 **Typing numbers.** The fields of a frequency and of a level in a linear unit (FS, V or W) take the SI prefixes M, k,
 m, u and n, in that case, as keys: 1.5 followed by **k** shows 1500 at once, and 100 followed by **m** shows 0.1; Enter
 or leaving the field then takes the number as one typed in full. A pasted number with one of the prefixes after it,
-such as "2.2 u", is converted too. Other letters, the micro sign µ, K and a unit after the prefix are not taken. The conversion is the page's own: a program sends plain numbers ([@sec:main-page-rest-routes]).
+such as "2.2 u", is converted too. Other letters, the micro sign µ, K and a unit after the prefix are not taken. The
+conversion is the page's own: a program sends plain numbers ([@sec:main-page-rest-routes]).
 
 The page starts with the spectrum at 8192 points through the flat top HFT144D, 50 % overlap and the latest FFT frame
 alone; the scope at 10 ms, triggered in Auto mode on a rising edge through 0 on channel 1, the trigger at 10 % of the
