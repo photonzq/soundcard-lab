@@ -4093,3 +4093,6 @@ script, the numbers computed for the chapters, and their commits.
 | `fft_library/check_commit_fftlib.ps1` | `preset_robustness/check_commit.ps1` with folders of its own (`-fftlib`): `build.ps1 -RunChecks` on an export of a commit. Arguments: `-Repo`, `-Commit`, `-Log`. | The log |
 | `fft_library/section178_6.md` | The text of plan Section 178.6 as appended. | Historical |
 | `fft_library/insert_section178_6.py` | Appends `section178_6.md` to the plan after 178.5, refusing a placeholder left in it. Argument: the repository root. | Historical |
+| `fft_library/android_fft_sizes.sh` | The FFT code in the Android app's libraries (PFFFT, pocketfft, the layer), the JNI bridge's C++ runtime and unwinder, from the NDK's `llvm-nm`, and the NDK's `libc++_shared.so` stripped and compressed. Run on the Linux test computer. Arguments: the APK's symbols folder, the NDK folder. | Printed; plan 178.7 |
+| `fft_library/section178_7.md` | The text of plan Section 178.7 as appended. | Historical |
+| `fft_library/commit_section178_7.py` | Section 178.7 and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
