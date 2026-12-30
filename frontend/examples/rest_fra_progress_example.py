@@ -49,6 +49,9 @@ def follow(gw, args, run, total, sequences):
         if got is not None:
             s_seq, st = got
             if st.get("run") == run:
+                if st.get("kind") == "external":  # the FRA page's outputs unticked between the check and the start
+                    gw.message(type="fra", action="cancel")
+                    raise fra.RunEnded(f"run {run} ran in the FRA's external mode, with no output ticked: cancelled")
                 status = st
                 now = (st.get("phase"), st.get("done"))
                 if now != last and now[0] not in fra.END_STATES:  # the end is printed with its message after
@@ -94,7 +97,7 @@ def measure_views_on(gw, args):
             n = len((final.get("rows") or [[]])[0])
             for i in range(shown, n):
                 print(point_text(final, i, total))
-            return state, final
+            return state, fra.not_external(final)
         got = gw.trace("fra_result", after=r_seq, wait=1.0)
         if got is not None:
             r_seq, res = got

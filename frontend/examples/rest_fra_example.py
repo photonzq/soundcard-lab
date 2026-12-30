@@ -14,8 +14,10 @@ first plays a short pilot and finds it on the reference input (on the response i
 where the excitation begins, unless, for a run against the generator, a delay that the FRA page's Align delay kept
 serves (interfaces.md, Section 13.5); a path through the air may be too weak for the pilot, and the run then ends
 "failed", while a cable from the output to the input is not. --outputs is the mask of the outputs the excitation
-plays on (bit 0 = output 1); left out, it stays as the gateway holds it, the FRA page's output boxes. The level --dbfs
-is the excitation's peak in dB re full scale.
+plays on (bit 0 = output 1), which the FRA page's output boxes then show; left out, it stays as the gateway holds it,
+the FRA page's boxes. With none ticked there the example refuses to start, since the gateway would then run the FRA's
+external mode, averaging the inputs with nothing played until stopped (interfaces.md, Section 13.14). The level
+--dbfs is the excitation's peak in dB re full scale.
 
 The run is one request: POST /api/v1/message?wait=S with {"type": "fra", "action": "start", ...} answers once the run
 has ended (complete, cancelled or failed) or after S seconds (--timeout), with the FRA's reply among the answer's
@@ -128,6 +130,14 @@ def prepare(gw, args):
                         ("--reference", args.reference, inp["channels"])):
         if not (name == "--reference" and ch == 0) and not 1 <= ch <= n:
             raise RuntimeError(f"{name} {ch}: the stream has channels 1 to {n}")
+    # The outputs the excitation plays on: --outputs, or else (also for --outputs 0) the mask the pages share, the FRA
+    # page's output boxes, state field fra_out.outputs (interfaces.md, Section 8.5). With that mask 0 the gateway runs a
+    # stepped sine free, averaging the two inputs with nothing played (the external mode, Section 13.14), which has no
+    # end: the example refuses to start it, and asks for an output instead.
+    shared = (state.get("fra_out") or {}).get("outputs")
+    if not args.outputs and shared == 0:
+        raise RuntimeError("no output is ticked on the FRA page, so the run would play nothing and average the inputs "
+                           "until stopped (the FRA's external mode): tick an output there, or give --outputs")
     # the views this program asks for: "fra" brings the FRA's status and result; the others named off
     answer = gw.message(type="views", fra=True, scope=False, spectrum=False, spectrogram=False, readout=False)
     return state, answer
@@ -152,6 +162,16 @@ def fra_reply(answer):
     if replies[0].get("warning"):
         print(f"warning: {replies[0]['warning']}")
     return replies[0]
+
+
+def not_external(result):
+    """A result of the external mode (interfaces.md, Section 13.14: an `external` object, `output` -1, no level), which
+    a run of this example becomes only if the FRA page's outputs were all unticked between the check and the start,
+    ends the example: it is an average of the inputs, not a stepped sine's points."""
+    if result.get("external") is not None:
+        raise RunEnded(f"run {result.get('run')} ran in the FRA's external mode, with no output ticked: its average "
+                       "of the inputs is not reported here")
+    return result
 
 
 def measure(gw, args):
@@ -185,7 +205,7 @@ def measure_views_on(gw, args):
         if got is not None:
             seq, result = got
             if result.get("run") == reply["run"] and not result.get("partial"):
-                return state, result
+                return state, not_external(result)
     raise RuntimeError(f"no result of run {reply['run']}")
 
 
@@ -274,8 +294,9 @@ def plot(state, result, args):
     minus = lambda x: f"{x:g}".replace("-", "\u2212")  # a true minus, as on the axes
     reference = result.get("reference")
     ref = "the generator" if reference is None or reference < 0 else f"input {reference + 1}"
+    level = result.get("level_dbfs")
     lines = [f"Run {result.get('run')}, {len(f)} points",
-             f"Level: {minus(result.get('level_dbfs', args.dbfs))} dBFS",
+             f"Level: {minus(level if level is not None else args.dbfs)} dBFS",
              f"Output {result.get('output', 0) + 1}, response input {result.get('response', 0) + 1}",
              f"Reference: {ref}",
              dwell_text(result),

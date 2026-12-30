@@ -11155,6 +11155,23 @@ never ends cancelled after `--timeout` with exit code 1. `remote_live_check.py` 
 expects the CSV beside the PNG and the PDF of a complete run; neither example has been run against a live engine
 since these changes.
 
+**No output ticked: the FRA examples refuse to start.** Since the FRA's external mode (Section 176; interfaces.md,
+Section 13.14), a stepped-sine start whose outputs mask is 0 (no `outputs` in the start, or 0, and none of the FRA
+page's boxes ticked, the state's `fra_out.outputs` 0) runs free: it plays nothing and averages the two inputs until it
+is stopped. Against the generator the engine refuses it ("No output ticked: choose a reference input."); with a
+reference input it starts, and an example would wait for it until its `--timeout` cancelled it. Two ways were put to
+the user: refuse up front, or always send the example's `--output` as the run's mask. A start's nonzero `outputs`
+also becomes the shared mask (`gateway/src/fra.cpp`), so the second would tick that output on the FRA page after every
+run; the user chose the first. Both examples now read `fra_out.outputs` from the state before they start and, when it
+is 0 and `--outputs` is not given, stop with exit code 1 and the reason "no output is ticked on the FRA page, so the
+run would play nothing and average the inputs until stopped (the FRA's external mode): tick an output there, or give
+--outputs", sending no start; with `--outputs` they start as before. A run that turns out external all the same
+(the boxes unticked between the check and the start) ends the example with exit code 2 and that reason: the first
+example on a result that carries the `external` object, the progress example on its run's status of the kind
+`external`, cancelling the run; neither plots it, and the plot no longer fails on a null `level_dbfs`. The stand-in
+check now also serves the state's `fra_out` and these cases, and all its 39 checks pass; not run against a live
+engine. `remote_live_check.py` needs no change, since a gateway it starts begins with output 1 ticked.
+
 ### 50.12 Work that a view starts, and a program that leaves its views on
 
 Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody
