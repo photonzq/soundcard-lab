@@ -10,19 +10,23 @@
 # (libasound2-dev or alsa-lib-devel) and wget or curl. The package runs on distributions whose glibc is at least as new
 # as the build machine's.
 #
-#   build_package_linux.sh [--compiler gcc|clang] [--fresh] [--debug-files]
+#   build_package_linux.sh [--compiler gcc|clang] [--fresh] [--debug-files] [--no-minify]
 #
 # --compiler clang builds it with LLVM's clang and lld (BUILDING.md, "A build with LLVM"): the libraries built with
 # clang in $HOME/soundcard-deps/install-clang (build_deps_linux.sh --compiler clang), the preset package-linux-clang
 # and its build folder $HOME/soundcard-package-build/linux-clang; the archive's name ends in -clang. gcc, the default,
 # builds as above. --fresh configures the build folder afresh. --debug-files also writes the programs' debug
 # information beside the package, in an archive named as the package's with -debug added (CMake's option
-# SCM_DEBUG_FILES, off by default; BUILDING.md, "A package to redistribute").
+# SCM_DEBUG_FILES, off by default; BUILDING.md, "A package to redistribute"). The pages' scripts are minified in the
+# package by esbuild (CMake's option SCM_MINIFY_JS, on by default), which packaging/minify_web.cmake downloads once into
+# $HOME/soundcard-deps/esbuild and checks against its SHA-512 (a network connection is needed then); --no-minify packs
+# them as they are.
 set -eu
 cd "$(dirname "$0")/.."
 COMPILER=gcc
 FRESH=""
 DEBUG_FILES=OFF
+MINIFY=ON
 while [ $# -gt 0 ]; do
     case "$1" in
         --compiler)
@@ -30,7 +34,9 @@ while [ $# -gt 0 ]; do
             COMPILER=$2; shift 2 ;;
         --fresh) FRESH="--fresh"; shift ;;
         --debug-files) DEBUG_FILES=ON; shift ;;
-        *) echo "build_package_linux.sh: unknown option $1 ([--compiler gcc|clang] [--fresh] [--debug-files])" >&2
+        --no-minify) MINIFY=OFF; shift ;;
+        *) echo "build_package_linux.sh: unknown option $1 ([--compiler gcc|clang] [--fresh] [--debug-files]" \
+                "[--no-minify])" >&2
            exit 1 ;;
     esac
 done
@@ -66,7 +72,8 @@ if [ -z "$FRESH" ] && [ -f "$BUILD/CMakeCache.txt" ]; then
         FRESH="--fresh"
     fi
 fi
-cmake --preset "$PRESET" $FRESH -DSCM_DEBUG_FILES=$DEBUG_FILES
+cmake --preset "$PRESET" $FRESH -DSCM_DEBUG_FILES=$DEBUG_FILES -DSCM_MINIFY_JS=$MINIFY \
+    "-DSCM_ESBUILD_CACHE=$HOME/soundcard-deps/esbuild"
 cmake --build --preset "$PRESET"
 cmake --build --preset "$PRESET" --target package
 if [ "$DEBUG_FILES" = ON ]; then

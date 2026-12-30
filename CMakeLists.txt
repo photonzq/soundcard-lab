@@ -41,6 +41,16 @@ endif()
 # No path of the build computer in the programs: the gateway finds the pages beside itself (gateway/src/main.cpp).
 set(GATEWAY_SOURCE_WEB OFF)
 
+# ---- the pages' scripts minified in the package, on by default (notes/framework/framework_plan.md, Section 43.6) -----
+# With SCM_MINIFY_JS the package's web/*.js are minified by esbuild when the package is installed (CPack's package and
+# cmake --install): packaging/minify_web.cmake takes SCM_ESBUILD where it names an esbuild program, else the release it
+# pins, downloaded once into SCM_ESBUILD_CACHE and checked against its SHA-512. The repository's scripts stay as they
+# are, for the checks, which test them before a package is made, and for a developer's build, which serves them. The
+# package scripts take --no-minify.
+option(SCM_MINIFY_JS "Minify the pages' scripts in the package with esbuild (packaging/minify_web.cmake)" ON)
+set(SCM_ESBUILD "" CACHE FILEPATH "An esbuild program for SCM_MINIFY_JS; empty: the pinned release, downloaded")
+set(SCM_ESBUILD_CACHE "${CMAKE_BINARY_DIR}/esbuild" CACHE PATH "Where SCM_MINIFY_JS keeps the esbuild it downloads")
+
 # ---- debug files, off by default (notes/framework/framework_plan.md, Section 43.3, item 5) ---------------------------
 # With SCM_DEBUG_FILES the programs are compiled with debug information, which the package itself never carries (CPack
 # strips the Linux programs; on Windows it stays in the PDB files): the target debug_files writes it beside the package,
@@ -95,6 +105,15 @@ if(ENGINE_WITH_ASIO)
     install(DIRECTORY frontend/web/ DESTINATION web)
 else()
     install(DIRECTORY frontend/web/ DESTINATION web PATTERN "asio-compatible-logo.png" EXCLUDE)
+endif()
+# The package's scripts minified (SCM_MINIFY_JS, above): esbuild writes them over the copies just installed, from the
+# repository's own
+if(SCM_MINIFY_JS)
+    install(CODE "include(\"${CMAKE_CURRENT_SOURCE_DIR}/packaging/minify_web.cmake\")
+set(SCM_ESBUILD \"${SCM_ESBUILD}\")
+scm_esbuild(scm_esbuild_program \"${SCM_ESBUILD_CACHE}\")
+scm_minify_web(\"${CMAKE_CURRENT_SOURCE_DIR}/frontend/web\" \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/web\"
+               \"\${scm_esbuild_program}\")")
 endif()
 # The examples beside them (framework_plan.md, Section 121): the scripts in frontend/examples and their README, with the
 # script the FRA page saved of a measured loop that the scripts' examples take by default

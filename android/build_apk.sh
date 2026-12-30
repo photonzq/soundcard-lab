@@ -4,7 +4,7 @@
 # the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
 #
 #   sh android/build_apk.sh [--build] [--build-root DIR] [--app-id ID] [--keystore FILE] [--out FILE]
-#                           [--version-name NAME] [--version-code N] [--debuggable | --release]
+#                           [--version-name NAME] [--version-code N] [--debuggable | --release] [--no-minify]
 #
 # --build runs build_android.sh first, with the same build root, so that one command builds the libraries and the APK.
 # Without it, the libraries must be in the build folders already, and they must come from this tree: build_android.sh
@@ -36,6 +36,9 @@
 # shows: by default the build's version as the packages name it, the build number and the commit, "1919+04e9c2c7"
 # (".dirty" after it for sources not committed), or "src-" and the source stamp where neither is known.
 #
+# --no-minify packs the pages' scripts as they are; by default esbuild minifies them, as in the computers' packages
+# (packaging/minify_web.cmake, which downloads esbuild once into ~/soundcard-deps/esbuild and checks its SHA-512;
+# framework_plan.md, Section 43.6).
 # The pages come from frontend/web, with the licences that packaging/web_licenses.cmake copies into their licenses
 # folder. The SDK is $ANDROID_HOME (by default ~/Android/Sdk), with the newest build tools of 36.x; the NDK is
 # $ANDROID_NDK_HOME or else the newest under the SDK; a shell started by ssh for one command does not read ~/.bashrc,
@@ -51,6 +54,7 @@ build_root=$HOME
 version_name=""
 version_code=""
 release=0
+minify=1
 fail() { echo "build_apk.sh: $1" >&2; exit 1; }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -63,6 +67,7 @@ while [ $# -gt 0 ]; do
         --version-code) [ $# -ge 2 ] && [ -n "$2" ] || fail "--version-code needs a number"; version_code=$2; shift 2 ;;
         --debuggable) debug_mode=--debug-mode; shift ;;
         --release) release=1; shift ;;
+        --no-minify) minify=0; shift ;;
         -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "build_apk.sh: unknown option $1 (--help lists them)" >&2; exit 2 ;;
     esac
@@ -217,6 +222,11 @@ cp -r "$root/frontend/web" "$work/assets/web"
 # CMakeLists.txt), since Steinberg's usage guidelines bind the logo to ASIO-compatible products (framework_plan.md,
 # Section 110.19); the Android engine has no ASIO, so the APK leaves the logo out (the user's choice).
 rm -f "$work/assets/web/asio-compatible-logo.png"
+# The scripts minified by esbuild over the copies, as the computers' packages are (top CMakeLists.txt, SCM_MINIFY_JS)
+if [ "$minify" = 1 ]; then
+    cmake "-DSRC=$root/frontend/web" "-DDST=$work/assets/web" "-DCACHE=$HOME/soundcard-deps/esbuild" \
+        -P "$root/packaging/minify_web.cmake"
+fi
 # The licences of the program and of what it carries, copied unchanged into the pages' licenses folder with an index,
 # which the Settings dialog links and the gateway serves at /static/licenses/ (framework_plan.md, Section 166.8, the
 # user's choice). The Android build carries PFFFT: its presets turn ENGINE_PFFFT and GATEWAY_PFFFT on. It carries HDF5
