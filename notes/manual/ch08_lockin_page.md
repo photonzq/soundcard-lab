@@ -35,7 +35,8 @@ a preset saves the demodulators, the PLLs, the feedback, the rate, the means and
 length or the output-to-input offset. The browser keeps the plots' choices: what the strip chart shows, which
 demodulators and PLLs are drawn, the X-Y plot's persistence and fading, the Units, the folded boxes and the separator.
 The strip chart's y scale, Hold, the zoom views and the plots' history are not kept; a reloaded page starts with an
-empty chart.
+empty chart. The fields of frequencies, of the output rate and of levels in FS take the SI prefixes M, k, m, u and n as
+the main page's fields do ([@sec:main-page]): 1.5 followed by **k** reads 1500.
 
 ## Setting a demodulator {#sec:lockin-page-demod}
 
@@ -386,6 +387,126 @@ of the shared drift over a settled 3.7 h. The microphone input's phase held to 7
 it to a spare input of the other, start PLL 1 on that input at $f_g$, press **Start saving** before the measurement and
 **Save CSV** after it: the rate difference is $f_g/\hat f - 1$ for the PLL's frequency $\hat f$, from the rows where
 PLL1_locked is 1. This set-up has not yet been tried on two devices.
+
+## The Lock-in page from a program {#sec:lockin-page-rest}
+
+A program sets the demodulators, the PLLs, the feedback and the history with `lockin` messages over the REST routes of
+[@sec:main-page-rest-routes], and reads the outputs from two names that the view `lockin` brings: the snapshot
+`lockin`, a JSON message with the latest output of every demodulator and PLL, sent at most ten times a second, and the
+frames `lockin_stream`, which hold every output. The settings are the gateway's, as the page's are, so that an open
+Lock-in page follows what a program sets. A program asks for the view as the page does, and for none when it is done:
+
+```json
+{"type": "views", "lockin": true, "scope": false, "spectrum": false, "spectrogram": false, "readout": false}
+```
+
+### The lock-in's messages {#sec:lockin-page-rest-messages}
+
+Each part of the page sends one `action` of the `lockin` message, which [@tbl:lockin-page-rest] lists with its fields
+and its result; inputs, tones, PLLs and demodulators count from 0 in the messages. A `settings` object is merged into
+the settings kept, so that a program may send only the fields it changes. The names must be exact, since the gateway
+takes an unknown one without a refusal: in `set` an `input` other than `single` or `difference` as `single` and a `ref`
+other than the three as the oscillator, in `fast_set` an unknown `ref` as the generator, and in `ctl_set` an unknown
+`quantity` as `r` and an unknown `actuator` as `amplitude`; a field of the wrong type keeps its value. An `index`
+outside its range or an unknown `action` sends nothing to the engine and leaves no reply, while `rate`, `means` and the
+history's fields in the same message are taken.
+
+| Part of the page | Message and its fields | What comes back |
+|---|---|---|
+| Set demodulator | `action` `set`, `index` (0 to 7), `settings`: `input` (`single`, `difference`), `a` and `b` (inputs), `ref` (`oscillator`, `generator`, `pll`), `ref_index` (a tone, 0 for the tone generator, or a PLL), `freq_hz` (the oscillator's), `harmonic`, `phase_deg`, `poles` (1 to 4, or 0 for the synchronous mean), `tau` (s), `periods` and `ratio_to` (a demodulator, or −1 for none) | State `lockin.demods.J`, with the `enbw` and `settle_s` the engine gave; reply `lockin.messages.demod`, "demodulator 1: ENBW … Hz, settles in … s, output rate … Sa/s" with the engine's values |
+| Output rate | `rate` (Sa/s) and `means` (1 or 2), in any `lockin` message, taken at the next `set` | State `lockin.rate` and `lockin.means`; the snapshot's `rate` and `demods[J].rate` |
+| Demodulator off, Restart, Auto phase | `action` `off`, `reset` or `autophase`, with `index` | Reply `lockin.messages.demod`; Auto phase's offset in `lockin.demods.J.phase_deg` |
+| The knob | `action` `retune` with `index` and `freq_hz`; `action` `phase` with `index` and `phase_deg` | Reply `lockin.messages.demod` |
+| Statistics | `action` `stats` with `window` (s), or with `reset` `true` | The snapshot's `mean_x`, `mean_y`, `std_x`, `std_y`; reply `lockin.messages.stats` |
+| PLL | `action` `pll_set`, `index` (0 or 1), `settings`: `channel`, `f_start` (Hz, 0 to find it), `bandwidth` (Hz), `lock_limit` (rad rms), `min_amplitude` (FS rms); `action` `pll_off` | State `lockin.plls.P`; the snapshot's `plls[P]`; reply `lockin.messages.pll` |
+| Fast demodulators | `action` `fast_set`, `index` (0 or 1), `settings`: `input`, `ref` (`generator`, `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1, or 2 for the period mean and one section), `tau` (s); `fast_off`; `fast_retune` and `fast_phase` as for the knob | State `lockin.fast.F`; the snapshot's `fast[F]`; reply `lockin.messages.fast` |
+| Controller | `action` `ctl_set`, `settings`: `demod` (the fast demodulator, 0 or 1), `quantity` (`r`, `x`, `y`, `phase`), `actuator` (`amplitude`, `phase`, `frequency`), `tone`, `setpoint` (FS rms, or degrees for `phase`), and `kp`, `ki`, `out_min`, `out_max` and `slew` in the engine's units, radians where the page shows degrees; `action` `ctl_off` | State `lockin.ctl`; the snapshot's `ctl`; reply `lockin.messages.ctl` |
+| History for Save CSV | `history_s` (s), `history_record` (`true` to start saving, `false` to stop), `history_clear` `true`, without an `action` | State `lockin.history_s`, `lockin.history_recording` and the other `lockin.history_` fields |
+| Output-to-input offset | message `delta`: `action` `measure` with `level_db` (dBFS, −60 to −6), `seconds` (0.1 to 2), `outputs` (a mask, 0 for all) and `input`; or `action` `set` with `frames` | State `delta`: `frames`, `source`, `measuring`, `quality` and `message` |
+
+: The Lock-in page's messages and their results. A demodulator's settings that the message leaves out keep their
+values. {#tbl:lockin-page-rest}
+
+```json
+{"type": "lockin", "action": "set", "index": 0, "rate": 100, "means": 2,
+ "settings": {"input": "single", "a": 0, "ref": "generator", "ref_index": 0, "harmonic": 1,
+              "phase_deg": 0, "poles": 4, "tau": 0.1}}
+```
+
+The replies come in the answer's `replies` under their paths, since the gateway waits for the engine's answer to each
+command. Two can end later. Auto phase sets the offset at once when the demodulator has enough settled outputs in
+hand, and the reply says so; otherwise, as right after a Set, the reply says that it waits ("demodulator 1: Auto
+phase averaging the newest 10 time constants, S s left"), and the outcome comes later, in the state alone: the new
+offset in `lockin.demods.0.phase_deg` with the reply "phase offset set", or "Auto phase cancelled: …", in
+`lockin.messages.demod`, which a program reads with `GET /api/v1/state?field=…`. The offset's measurement answers
+"measuring: a noise burst plays" under `delta.message` and ends when `delta.measuring` turns `false`, its result in
+`delta.frames` and `delta.message`. `wait=` waits for neither. Clear CSV, which the page asks to confirm, deletes the
+history at once when a program sends `history_clear`.
+
+### Reading the outputs {#sec:lockin-page-rest-outputs}
+
+**The snapshot** `lockin` holds, for each demodulator `demods[J]`, the flags `enabled`, `settled`, `overload` and
+`ref_missing`; `x`, `y` and `r` in FS rms, or as a ratio with Ratio to; `phase` in radians; the statistics `mean_x`,
+`mean_y`, `std_x` and `std_y`; `ref_hz`, the reference's frequency times the harmonic; `tau`, `poles`, `enbw` and
+`rate`; `index`, the capture index of the output; and `cal`, the factor that turns full scale into volts, as
+`[re, im]`, or `null`. Each PLL `plls[P]` holds `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude`
+(FS rms), `bandwidth`, `channel` and `locked_s`; with the feedback, `fast` and `ctl` hold the fast demodulators and the
+controller. A value that is not a number reads `null`. A demodulator's output is settled, `settled` true, once the
+settling time has passed after its Set, a Restart, a retune or a change of the means.
+
+**The frames** `lockin_stream` (kind 4) carry every output since the last frame, after the header of
+[@sec:main-page-rest-routes]: 24 channels of 32-bit floats, `x0` the time of the first output in seconds and `dx` one
+over the output rate.
+
+| Channels | Content |
+|---|---|
+| $2j$, $2j + 1$ for $j = 0$ to 7 | X and Y of demodulator $j + 1$, in FS rms or as the ratio with Ratio to; NaN while it is off and for its first outputs after a change of the output rate |
+| 16 to 19 | PLL 1: the frequency in two parts, $f_\mathrm{hi}$ and $f_\mathrm{lo}$, whose sum is the frequency in Hz; locked (1 or 0); the phase error (rad rms) |
+| 20 to 23 | PLL 2, the same |
+
+: The channels of the lock-in's frames. {#tbl:lockin-page-rest-frames}
+
+Since the program's page keeps only the newest frame, a program that polls `lockin_stream` misses the outputs of the
+frames between its requests. A record without gaps is the history that the gateway keeps whatever the views
+([@sec:lockin-page-history]): `GET /api/trace/lockin_stream.csv` gives it as the strip chart's Save CSV link does,
+with the columns `time_s`, `X1`, `Y1` and on for each demodulator with a value, the PLLs' frequency, lock and phase
+error, and the outputs in volts where a calibration gives a factor. `GET /api/trace/lockin.csv` gives the readout
+table's snapshot. These two routes are outside `/api/v1/` and their answers carry no `Access-Control-Allow-Origin`.
+
+The page computes the rest from these values: R (dB) as $20\log_{10}(\sqrt 2\,R)$ in full scale, θ in degrees, the
+state's word, the units in volts and pascals from `cal` ([@sec:lockin-page-units]), and the strip chart's R and θ,
+the X-Y plot and the phasors from X and Y.
+
+```python
+import json
+import math
+import time
+
+# post() and trace() as in the program of the main page's chapter
+post({"type": "views", "lockin": True, "scope": False, "spectrum": False, "spectrogram": False, "readout": False})
+try:
+    post({"type": "tone", "on": True, "freq_hz": 1000, "dbfs": -20})  # the reference: tone 1
+    answer = post({"type": "lockin", "action": "set", "index": 0, "rate": 100, "means": 2,
+                   "settings": {"input": "single", "a": 0, "ref": "generator", "ref_index": 0,
+                                "harmonic": 1, "phase_deg": 0, "poles": 4, "tau": 0.1}})
+    said = answer["replies"].get("lockin.messages.demod", "")
+    if "refused" in said:
+        raise RuntimeError(said)
+    seq, deadline = answer["sequences"].get("lockin", 0), time.monotonic() + 30
+    while True:  # until demodulator 1 has settled after its Set
+        if time.monotonic() > deadline:
+            raise RuntimeError("demodulator 1 did not settle within 30 s")
+        got = trace("lockin", after=seq, wait=2)
+        if got is not None:
+            seq, demod = got[0], json.loads(got[1])["demods"][0]
+            if demod["enabled"] and demod["settled"]:
+                break
+    print(f"R = {demod['r']:.6g} FS rms, θ = {math.degrees(demod['phase']):.2f}° at {demod['ref_hz']:.3f} Hz")
+finally:
+    post({"type": "tone", "on": False})
+    post({"type": "views", "lockin": False, "scope": False, "spectrum": False, "spectrogram": False,
+          "readout": False})
+```
 
 ## What spoils a lock-in measurement {#sec:lockin-page-pitfalls}
 

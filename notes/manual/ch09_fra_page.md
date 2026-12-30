@@ -83,6 +83,9 @@ in the error colour. Its grid shows the fields that the chosen method uses, and 
 
 : The Measurement setup's fields, their defaults and limits, and the methods that use them. {#tbl:fra-setup}
 
+Start, Stop, the Trigger level and the curve fit's band and frequency scale take the SI prefixes M, k, m, u and n as
+the main page's fields do ([@sec:main-page]): 20 followed by **k** reads 20000.
+
 ![The Measurement setup panel of [@fig:fra-page], under the line that names the streams: the stepped sine from 100 Hz
 to 60 kHz on output 1 and input 1, Normalize at 1 kHz and Automatic refinement ticked, and the level field reading Auto
 for the automatic level; below Run, the delay that the run's alignment kept. With six outputs the row of their boxes
@@ -559,6 +562,203 @@ plot. For a loop gain measured with the loop opened, choose "Unstable at -180°"
 
 **A fit over a band.** Zoom the plots onto the band, open Fit…, press **From the view** and **Fit**, and add the result
 to the list; each fit stays with its measurement and is deleted with it.
+
+## A frequency response from a program {#sec:fra-page-rest}
+
+A program measures a frequency response with `fra` messages over the REST routes of [@sec:main-page-rest-routes]. The
+gateway takes the messages that start, stop or gate a run, and those of the decay views and the time responses, only
+from a page that shows the view `fra`, and `align` and `forget` from one that shows `fra` or `sweep`; it drops them
+from another page with no reply. The kept form (`settings`), the curve fit (`fit`, `fit_cancel`) and `fra_outputs`
+come from any page. So a program asks for the view first, and for none when it is done:
+
+```json
+{"type": "views", "fra": true, "scope": false, "spectrum": false, "spectrogram": false, "readout": false}
+```
+
+Two programs come with the package: `frontend/examples/rest_fra_example.py` runs a stepped sine with one request that
+waits until the run has ended, prints and draws the result and, with `--save`, writes every row to a CSV file, and
+`frontend/examples/rest_fra_progress_example.py` measures the same way but prints each point as it comes. Without
+`--outputs` both play on the outputs ticked on this page and refuse to start while none is ticked, since the run would
+then average the inputs with nothing played ([@sec:fra-page-external]); with `--outputs` they set the ticked outputs
+as a start's mask does.
+
+### Starting a run {#sec:fra-page-rest-start}
+
+`{"type": "fra", "action": "start", …}` starts a measurement with the fields of [@tbl:fra-page-rest-start]. The start
+reads its own message alone, not the Measurement setup that the gateway keeps for the page: a field it leaves out
+takes the gateway's fallback, 0 for the band, the level and the times. A start without `dbfs` therefore asks for a
+peak at full scale, 0 dBFS, which the engine plays unless its level limit lies lower (with `level` `rms` a periodic
+noise is then refused, its peak above the limit); with the automatic level on, the run starts at its `start_dbfs`
+instead. A program sends every field the method uses.
+
+| Field | Meaning | Fallback |
+|---|---|---|
+| `method` | `stepped`, the stepped sine; `impulse`, the impulse methods | `stepped` |
+| `low_hz`, `high_hz` | Start and Stop, Hz | 0 |
+| `points` | The steps, spaced evenly in $\log f$, at least 2 (stepped sine) | required |
+| `dbfs` | The stimulus's peak, dBFS; with `level` `rms`, the periodic signals' rms level as a sine's | 0 |
+| `settle_ms`, `dwell_ms` | Settle and Minimum dwell, ms (stepped sine); with no output, `dwell_ms` sets the segment | 0 |
+| `outputs` | The Stimulus outputs, a mask with bit $c$ for output $c + 1$; left out or 0, the outputs ticked on the page; a mask given becomes the ticked outputs, on every page, once the gateway has taken the start | the page's |
+| `output` | An output from 0, required; the run is measured against the lowest output of the mask | required |
+| `response`, `reference` | The Response input and the Reference input, from 0; `reference` −1 measures against the generator, with one input | required |
+| `normalize` | Normalize at 1 kHz (stepped sine, one input) | `false` |
+| `filtered` | Measure on the filtered input, while an input filter is set | `false` |
+| `excitation` | The impulse methods' Stimulus: 0 logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink noise, 4 MLS, 5 periodic speech-shaped noise, 6 External trigger | 0 |
+| `sweep_s`, `tail_s` | Sweep and Decay tail, s; for External trigger, `sweep_s` is the Trigger timeout | 0 |
+| `order`, `repeats`, `level` | Sequence order, Periods averaged, and `peak` or `rms` (periodic stimuli) | 15, 4, `peak` |
+| `trigger_level` | Trigger level, FS, its sign the slope (External trigger) | 0.05 |
+| `hits`, `tau_w_s` | Hits averaged and the Window time constant, s (External trigger) | 1, 0 |
+| `excite_below_oct`, `excite_above_oct` | Excite below Start and above Stop, octaves | 0, 0 |
+| `delay_s` | Delay, s: the response's lag behind the reference (stepped sine with no output) | 0 |
+| `refine` | Automatic refinement: `on`, `threshold_db`, `finest`, `k`, `cap`, `phase`, `phase_deg`, `trend` | off |
+| `auto_level` | Automatic level: `on`, `hold` (`response`, `reference`, `difference`), `target_dbfs`, `band_db`, `ceiling_dbfs`, `other_ceiling_dbfs`, `start_dbfs`, `tries` | off |
+
+: The fields of an FRA start, as the Measurement setup names them ([@tbl:fra-setup]), and what the gateway takes for a
+field left out. {#tbl:fra-page-rest-start}
+
+```json
+{"type": "fra", "action": "start", "method": "stepped", "low_hz": 20, "high_hz": 20000, "points": 31,
+ "dbfs": -20, "settle_ms": 70, "dwell_ms": 240, "normalize": false, "output": 0, "outputs": 1,
+ "response": 0, "reference": -1}
+```
+
+`POST /api/v1/message?wait=S` with the start answers once the run has ended or after `S` seconds, whichever comes first;
+the answer's `done` is `false` when the run was still going. The FRA's reply, `fra_reply`, is among the answer's
+`messages`: `ok`, the `message` that the page's message line shows, a `warning` such as another signal on the outputs,
+and for a start taken the run's number `run` and its count of stages `total`: the steps of a stepped sine, the stages of
+a sweep, the periods of a periodic stimulus with its lead-in, or the hits of External trigger. A start refused before
+the engine says why there: "Invalid measurement settings." for a whole-number field (`points`, `output`, `response`,
+`reference`, `outputs`, `repeats`, `hits`) missing or out of range, or a `level` other than `peak` and `rms`; "Invalid
+refinement settings." and "Invalid auto level settings."; "A sweep is running on the Sweeps page: cancel it first.";
+and, with no output ticked, "No output is ticked: use the Stepped sine or External trigger." for an impulse stimulus
+that plays one. A number of the band, the level or the times that is missing or malformed takes its fallback, which the
+engine then refuses by name where it must, as "Start: above 0 Hz."; the engine's refusals of [@sec:fra-page-run] follow
+in the same field.
+
+With no output ticked and no mask in the start, the stepped sine runs free, averaging the two inputs until it is
+stopped ([@sec:fra-page-external]); `{"type": "fra_outputs", "mask": 0}` unticks every output, as the page's boxes do,
+and the run then needs a reference input. It ends complete at a stop, a cancel, Stop output or its
+stream closing, or fails when its input delivers nothing for 3 s; otherwise a `wait=` runs out.
+
+`{"type": "fra", "action": "cancel"}` stops the run and keeps what it measured, as Cancel does. Align delay is
+`{"type": "fra", "action": "align", "seconds": 1, "dbfs": -24, "output": 0, "outputs": 1, "response": 0}`, which also
+takes `dbfs` as 0 when left out, sets the ticked outputs to a mask it gives as a start does, and is refused "Invalid
+alignment settings." with no output ticked and none given. `{"type": "fra", "action": "forget"}` forgets the delay
+kept, and the delay kept and its quality come as `fra_align`.
+
+### Following a run and reading its result {#sec:fra-page-rest-result}
+
+The view `fra` brings the run's status and result, which the program reads with `GET /api/v1/traces/NAME`:
+
+- `fra_status`: the run's number `run`; its `phase`, one of `idle`, `aligning`, `measuring`, `analyzing`, `complete`,
+  `cancelled` and `failed`, of which a run ends in one of the last three; `done` and `total`, the stages done and to do
+  as in the reply (for a free run the segments averaged, and `total` 0); the `message` of the page's message line; and
+  `kind`, `external` for a run of the external mode or `align` for an alignment;
+- `fra_result`: the stepped sine's result, sent while the run measures with `partial` `true` and the points so far, and
+  once more when it has ended: without `partial` when it completed, possibly just after the status that says `complete`,
+  while a cancelled or failed run's last result keeps `partial`. It carries `run`, `level_dbfs`, `settle_ms`, `dwell_ms`
+  and `dwell_max_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (with `norm_db`
+  and `norm_deg` when true, the value at 1 kHz that the gain was divided by, `norm_deg` 0 since the phase is not
+  divided), `filtered`, and `rows`, fifteen lists over the points in the order of [@tbl:fra-page-rest-rows], `null`
+  where the engine has no value. A run of the external mode adds `external`, its record of segments, and has `output` −1
+  and `level_dbfs` `null`.
+
+| Row | Content |
+|---|---|
+| 0 | The frequency, Hz |
+| 1, 2 | The gain (dB) and the phase (°): $H_1$ with two inputs, the response over the generator with one |
+| 3, 4, 5 | $H_2$'s gain and phase and the coherence (two inputs) |
+| 6, 7 to 9 | THD and the harmonics 2 to 4, dBc |
+| 10 | The SNR, dB |
+| 11, 12 | The drive each point was measured at, dBFS, and the automatic level's mark |
+| 13, 14 | $H_\mathrm{r}$'s gain and phase (two inputs) |
+
+: The rows of a stepped sine's result. {#tbl:fra-page-rest-rows}
+
+A program that only needs the end sends the start with `wait=`, then reads `fra_status` and, with `after=` and a short
+`wait=`, `fra_result` until a result of its run without `partial` comes. A program that shows the run as it goes sends
+the start without `wait=` and asks for each newer `fra_status` and `fra_result` in turn, taking the sequence numbers to
+start from from the answer to its `views` message; since each partial result holds every point before it, polling
+misses no point. `GET /api/trace/fra.csv` gives the newest result as a CSV file with the fifteen columns named as
+`rest_fra_example.py --save` names them.
+
+**The impulse methods** give their impulse response first. `fra_impulse` describes it: `run`, `sample_rate`,
+`first_frame`, `end_frame` and `peak_frame` (sample frames from the time zero), the band, the stimulus and `partial`
+while the periods are still averaged. Its samples come from `GET /fra/impulse/RUN`, the run's number in the path, as
+32-bit floats, little-endian, sample $k$ at frame `first_frame` + $k$, or as a WAV file with `?wav=1`; `GET
+/api/trace/fra_impulse.csv` gives them as a CSV file. The frequency response of an impulse is the gated one, which the
+gateway computes only when a page asks: the page sends a gate when an impulse arrives while it shows the Impulse
+response method, and a program sends it itself,
+
+```json
+{"type": "fra", "action": "gate", "run": 12, "revision": 1, "start_ms": 3.0, "end_ms": 58.0,
+ "taper_ms": 1.0, "at_peak": true}
+```
+
+with `start_ms` and `end_ms` in milliseconds from the time zero, within the impulse, `taper_ms` each edge's taper, at
+most half the gate, and `at_peak` `true` to refer the phase to the peak. The page's first gate runs from 5 ms before the
+peak to 50 ms after it with a taper of 1 ms. The reply, `fra_gate`, comes among the answer's `messages` with the gate as
+applied, `rows` of the frequency, the gain (dB) and the phase (°), `snr_db` where the impulse has an estimate of its
+noise, and the `revision` sent; `GET /api/trace/fra_gated.csv` gives the newest. A synchronised sweep's harmonic
+responses, and the room parameters and speech transmission index of a complete impulse, come by themselves as
+`fra_harmonics`, `fra_room` and `fra_sti`.
+
+**The curve fit** takes the measurement from the message itself, from any page: the `fra` message with the action
+`fit` carries an `id` of the program's choosing, the frequencies `f`, the response's real and imaginary parts `re` and
+`im`, each point's `snr_db`, and in `settings` the curve fit's setup (`mode`, `poles`, `zeros`, `delay_mode`, `delay`,
+`f_lo`, `f_hi`, `stable` and the others of [@tbl:fra-fit-setup]), with `delay` in seconds where the dialog's field is
+in milliseconds.
+`wait=` waits for its reply, `fra_fit`, which comes among the answer's `messages` after the progress replies
+`fra_fit_progress`; `{"type": "fra", "action": "fit_cancel"}` stops it.
+
+### What stays in the page {#sec:fra-page-rest-page}
+
+The page computes in its own script, from these results, what a program computes itself: the measurements list and
+its 1k Norm switch, Ref with the difference and the ratio, the limits, the group delay and the loop margins, the
+Nyquist and Nichols plots, Smoothing, the Units in V/V and Pa/V, the reading of imported FRD and CSV files, its Save
+CSV with the physical units, and the scripts for MATLAB and Python. The gateway computes, for a page that shows the
+view `fra`, the minimum and the excess phase (`min_phase`, which an imported file without phase also asks for), the
+time responses of a measurement and of a model (`time_response`) and the decay views (`decay`). It keeps the newest
+result of each kind, the stepped or external result, the impulse with its gated response, harmonics, room parameters
+and STI, and the delay kept, but no list of measurements.
+
+```python
+import json
+
+# post() and trace() as in the program of the main page's chapter
+post({"type": "views", "fra": True, "scope": False, "spectrum": False, "spectrogram": False, "readout": False})
+try:
+    answer = post({"type": "fra", "action": "start", "method": "stepped", "low_hz": 20, "high_hz": 20000,
+                   "points": 31, "dbfs": -20, "settle_ms": 70, "dwell_ms": 240, "normalize": False,
+                   "output": 0, "outputs": 1, "response": 0, "reference": -1}, wait=600)
+    reply = next((m for m in answer["messages"] if m["type"] == "fra_reply"), None)
+    if reply is None or not reply["ok"]:
+        raise RuntimeError(reply["message"] if reply else "no reply")
+    if not answer["done"]:
+        post({"type": "fra", "action": "cancel"})
+        raise RuntimeError("the run had not ended after 600 s: cancelled")
+    status = json.loads(trace("fra_status")[1])
+    if status["run"] != reply["run"] or status["phase"] != "complete":
+        raise RuntimeError(f"the run ended {status['phase']}: {status['message']}")
+    seq = 0
+    for _ in range(10):  # the final result of this run, not a partial one sent while it measured
+        got = trace("fra_result", after=seq, wait=1)
+        if got is not None:
+            seq, result = got[0], json.loads(got[1])
+            if result["run"] == reply["run"] and not result.get("partial"):
+                break
+    else:
+        raise RuntimeError("no result")
+    for f, gain_db, phase_deg in zip(*result["rows"][:3]):  # None where a point has no value
+        print(f"{f:10.2f} Hz", "-" if gain_db is None else f"{gain_db:8.2f} dB {phase_deg:8.1f}°")
+finally:
+    post({"type": "views", "fra": False, "scope": False, "spectrum": False, "spectrogram": False,
+          "readout": False})
+```
+
+This program sends `"outputs": 1`, so that it measures on output 1 alone whatever the page has ticked, and leaves
+output 1 alone ticked on every page afterwards; the example programs leave the ticks as they are unless `--outputs`
+is given.
 
 ## What spoils a frequency-response measurement {#sec:fra-page-pitfalls}
 

@@ -17,6 +17,11 @@ colour map and slices, and the background's settings. The spectrum's view choice
 bands with their resolution and the band power with its edges) are also kept by the gateway, so that they follow from
 one page to another.
 
+**Typing numbers.** The fields of a frequency and of a level in a linear unit (FS, V or W) take the SI prefixes M, k,
+m, u and n, in that case, as keys: 1.5 followed by **k** shows 1500 at once, and 100 followed by **m** shows 0.1; Enter
+or leaving the field then takes the number as one typed in full. A pasted number with one of the prefixes after it,
+such as "2.2 u", is converted too. Other letters, the micro sign µ, K and a unit after the prefix are not taken. The conversion is the page's own: a program sends plain numbers ([@sec:main-page-rest-routes]).
+
 The page starts with the spectrum at 8192 points through the flat top HFT144D, 50 % overlap and the latest FFT frame
 alone; the scope at 10 ms, triggered in Auto mode on a rising edge through 0 on channel 1, the trigger at 10 % of the
 width; the spectrogram at 2048 points through Hann with 75 % overlap; and the measurement band from 20 Hz to 20 kHz with
@@ -568,8 +573,8 @@ clipping; an analog stage may clip between the samples, which depends on hardwar
 level that keeps the waveform's peak under 0 dBFS avoids both.
 
 One button reads **Start source n** or **Stop source n**; a changed setting of a playing source applies at once, with a
-cross-fade, and a start with no output ticked is refused with "Tick at least one output.", since the engine would take
-no outputs as every one. The state line reads, for example, "Source 1: square, -20.0 dBFS peak, bursts of 0.1 s every
+cross-fade, and a start with no output ticked is refused with "Tick at least one output.", since the source would
+then play on no output. The state line reads, for example, "Source 1: square, -20.0 dBFS peak, bursts of 0.1 s every
 1 s", and names the crest factor of a multitone and the length of a sweep. A sweep stopped finishes the sweep in
 progress. The Bursts box, "Bursts: off" or "Bursts: X s on every Y s", sets **Burst period (s, 0: off)** and **On
 time (s)** with **Set the bursts**.
@@ -688,6 +693,257 @@ one FFT long keeps its level; WebGL drawing shows events one row long in every d
 
 **Pulse figures.** Choose a span that holds a few samples per edge and read the rise and fall times, the overshoot, the
 pulse width and the duty cycle; a sine or noise gives "-".
+
+## The main page from a program, over the REST routes {#sec:main-page-rest}
+
+A program can do through the gateway what the main page does there: set the scope, the spectrum, the spectrogram, the
+measurement band, the tone and the sources, and read the traces and the figures, over three HTTP routes on the gateway's
+own port. It acts as one more page of the gateway, the program's page, so that a setting it changes is the instrument's:
+an open page follows it as it follows another page, and after any message but `views` and `display` shows "A program at
+ADDRESS sent TYPE" in its header for 5 s. What the main page computes in its own script, such as the cursors, the band
+power or the background subtraction, a program computes itself ([@sec:main-page-rest-page]). This section gives the
+routes, which [@sec:lockin-page-rest] and [@sec:fra-page-rest] use as well, and then the main page's messages.
+
+### The three routes and the program's page {#sec:main-page-rest-routes}
+
+The routes are on the gateway's port, 8765 unless `--port` set another or the gateway moved to the next free one, so
+that a program on the same computer reaches them at `http://127.0.0.1:8765`. The gateway listens on every network
+interface by default and asks for no password, so that any device on those networks can control the instrument through
+them; `--local-only` keeps the gateway to this computer. [@tbl:rest-routes] lists the routes.
+
+| Route | What it does |
+|---|---|
+| `POST /api/v1/message?wait=S` | Handles one message as the program's page's, as it handles a page's, and answers with the replies, the messages sent to the program meanwhile and the newest sequence numbers |
+| `GET /api/v1/state?field=PATH` | The state, as the pages get it, or the one value at `PATH` |
+| `GET /api/v1/traces/NAME?after=N&wait=S` | The newest result kept under `NAME`: a binary frame, such as a scope trace or a spectrum, or a JSON message, such as the readout |
+
+: The REST routes; each query parameter may be left out. {#tbl:rest-routes}
+
+**Messages.** The body of a `POST` is one message, a JSON object with its `type`, exactly as the pages send it, of at
+most 1 MiB. Its numbers are plain JSON numbers: the pages' fields take SI prefixes such as `1.5k` and convert them in
+the page's own script, while the routes, the gateway and the engine read no prefix, so that `"1.5k"` reaches the tone as
+no number and the tone answers "frequency or level is not a number". A field left out keeps its value, as on the pages,
+except the `run` message's `running`, which is `true` when left out. The answer is a JSON object with the message's
+`type`, the program's page's number `page`, and:
+
+- `replies`: the replies that the state tags for the program's page, by their paths, such as `tone.message` or
+  `spectrum.message`; a refusal by the engine reads `"refused: …"`;
+- `messages`: the messages sent to the program's page alone while the request was handled, such as the FRA's reply
+  to a start;
+- `sequences`: the newest sequence number of every name the program's page keeps, from which the program asks for
+  what comes after its command;
+- `done` and `waited_s`: `false` while a run that the program started was still going when the wait ended, `true`
+  otherwise, and how long the request waited.
+
+`wait=S` waits, after the message has been handled, until no run that the program started is still going, or for `S`
+seconds: an FRA run or alignment, a curve fit, a sweep, an impedance sweep, the STI levels, a recording's start, an
+export, a preset's load and the zoom spectrum's single acquisition. Nothing on the main page is such a run, so its
+messages need no wait. A body that is not a JSON object with a `type` is answered `400`, a body over 1 MiB `413`.
+
+**Views.** The program's page, made at the program's first request, shows no view at first. A `views` message names
+the results it wants sent: `scope`, `spectrum`, `spectrogram` and `readout` for the main page's plots and figures,
+`persist` for the scope's persistence, and the other pages' own, such as `lockin`, `fra`, `meters` and `impedance`. A
+name left out of the message is off, except `scope`, `spectrum`, `spectrogram` and `readout`, which are on unless the
+message says `false`, as they are on a page by default; a program therefore names those four every time. From the
+program's first request on, the gateway reads the scope's and the spectrum's results as it does for an open page,
+and it computes the readout and the spectrogram while a view asks for them. The views last until the program changes
+them, also after it has ended, and the work they start in the gateway and the engine goes on with them, so that a
+program asks for none when it is done:
+
+```json
+{"type": "views", "scope": true, "spectrum": true, "spectrogram": false, "readout": true}
+```
+
+```json
+{"type": "views", "scope": false, "spectrum": false, "spectrogram": false, "readout": false}
+```
+
+**The state.** `GET /api/v1/state` gives the state message, the settings in force and the streams, as every page gets
+it. `?field=` with a dotted path gives one value, members by name and a list's elements by their index from 0, for
+example `?field=scope.span`, `?field=input.rate` or `?field=sources.0.on`; a path that the state does not hold is
+answered `404`.
+
+**Traces.** The program's page keeps the newest message under each name, numbered from 1 as they come: a binary frame
+under the name of its kind (`scope`, `spectrum`, `spectrogram` and `persist` for the main page) and a JSON message under
+its `type` (`readout`). `GET /api/v1/traces/NAME` answers with the newest, its number in the header `Message-Sequence`;
+for a scope trace and a spectrum the headers `Message-First-Index` and `Message-End-Index` give the capture indices of
+the input it was computed from. `after=N` asks for a message numbered above `N`, and `wait=S` waits up to `S` seconds
+for one; when none comes, the answer is `204` with no body if `N` is 1 or more, and `404` if `N` is 0 and nothing has
+come under the name, with the view to ask for when that view is off. Since only the newest message is kept, a program
+that asks with `after=` the number it last read misses none of the newest, and skips those that came between two of its
+requests, as a page that draws at a lower rate does.
+
+**A binary frame** begins with a header of 32 bytes, little-endian: `kind`, `channels`, `points` and `flags` as
+unsigned 32-bit integers, then `x0` and `dx` as 64-bit floats. For a scope trace (kind 1) and a spectrum (kind 2) the
+header is followed by `channels` × `points` 32-bit floats, one channel after another: the samples in full scale, at
+`x0 + k*dx` seconds from the trigger, or the levels in dBFS, at `x0 + k*dx` hertz. The flags say how to read them:
+
+- `flags & 1`: the scope's values are minimum and maximum pairs, alternating, which it sends when the span holds more
+  samples than the plot has room for; `points` counts both, and pair `k` lies at `x0 + k*dx`;
+- `flags & 2`: the spectrum's last row is the cross-spectrum of the pair, and with `flags & 4` that row is the signed
+  real part in linear values, not dB;
+- `flags & (1 << 20)`: the scope's row also holds `m` samples before the span and `m` after it, `m` being
+  `(flags >> 24) & 255`, for the band-limited curve; the span is values `m` to `points - m - 1`.
+
+```python
+import struct
+import numpy as np
+
+kind, channels, points, flags, x0, dx = struct.unpack_from("<IIIIdd", frame, 0)
+values = np.frombuffer(frame, dtype="<f4", count=channels * points, offset=32).reshape(channels, points)
+m = (flags >> 24) & 255 if kind == 1 and flags & (1 << 20) else 0  # samples beyond each end of the span
+values, points = values[:, m:points - m], points - 2 * m  # the span alone
+x = x0 + dx * np.arange(points // 2 if flags & 1 else points)  # pairs: values[:, 0::2] and values[:, 1::2]
+```
+
+The spectrogram's frames hold rows of levels in hundredths of a dB after a longer header, and the persistence's frames a
+picture of a byte a pixel after a header of its own, coded and compressed as its flags say;
+`frontend/examples/rest_persist_example.py` decodes the persistence. Only the spectrogram's newest batch of rows is
+kept, so that a program polling it loses the rows between its requests; a continuous record is a recording's.
+
+**A fresh result.** A setting reaches a result only after input measured with it. For a spectrum measured with the
+settings just sent, a program restarts the average, takes `sequences.readout` from the answer, follows `readout` with
+`after=` and `wait=` until its `segments` reaches its `target`, or 1 where `target` is 0 (the latest frame alone, a
+peak hold, an average without end), and then fetches `spectrum`; for a linear average of a count or of a length in
+seconds the readout's `complete` turns `true` then too. the state's `spectrum` record carries no `complete` while the
+engine computes the spectrum. The scope's trace after a change is the next one, since the gateway does not send a
+trace published before the command; but a view just asked for receives the newest trace kept at once, so that a
+program follows `scope` from the sequence number its command's answer gave.
+
+### The main page's controls as messages {#sec:main-page-rest-messages}
+
+[@tbl:main-page-rest] gives the message of each part of the page, the fields that the page sends and where the result
+comes back; channels and outputs count from 0 in the messages, as they do not on the page.
+
+| Part of the page | Message and its fields | What comes back |
+|---|---|---|
+| Scope | `scope`: `span` (s, 1e-4 to 10), `position` (0 to 1), `mode` (`auto`, `normal`, `free`), `trigger` (`edge`, `window`, `pulse`, `generator`), `channel`, `level` (FS), `slope` (`rising`, `falling`, `either`), `hysteresis` (FS), `holdoff` (s), `low` and `high` (FS) with `window_when` (`exit`, `enter`), `pulse_negative`, `pulse_condition` (`shorter`, `longer`, `inside`, `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3) with `gen_phase_deg`, `pixels` (the plot's width, which sets how many points a trace carries), and `action` (`run`, `stop`, `single`) | Trace `scope`; state `scope`, the trigger's kind under `scope.type` and the run state under `scope.run_state`; reply `scope.message`; the readout's `triggered` |
+| Triggered average | `scope_average`: `mode` (`off`, `linear`, `exponential`), `length_by` (`count`, `unbounded`), `count`, `action` (`restart`, `stop`, `continue`) | The `scope` trace is the average while the readout's `scope_average.showing` is true; the readout's `scope_average` gives `records`, `target` and `complete` |
+| Persistence | `persist`: `on`, `count` (`record`, `sample`), `length_by` (`records`, `seconds`, `infinite`), `length`, `width` and `height` (pixels, at least 16), `ranges` (one pair of levels in FS a channel), `seq` | Trace `persist`, view `persist`; state `persist` |
+| Spectrum | `spectrum`: `nfft` (a power of two, 256 to 524288), `window`, `overlap` (0 to 31/32), `average` (`none`, `linear`, `exponential`, `peak`) with `length_by` (`count`, `seconds`, `unbounded`), `count` and `seconds`, `vector`, `triggered`, `reject_overload`, `cross` (`off`, `real`, `real_signed`, `magnitude`) with `pair` and `invert`, and `action` (`restart`, `stop`, `continue`) | Trace `spectrum`; the readout's `segments`, `target`, `complete`, `equivalent_segments` and `rejected`; state `spectrum` with `bin_hz` and `enbw_bins`; reply `spectrum.message` |
+| Spectrogram | `spectrogram`: `nfft`, `window`, `overlap`, `channel`, `max_rows` and `combine` (`mean`, `peak`) | Trace `spectrogram`; state `spectrogram` with `bin_hz` and `row_interval_s` |
+| Measurements | `measure`: `f_lo` and `f_hi` (Hz), `harmonics`, `jtest` (0, 16 or 24) with `jtest_margin_db` | The readout's `measurements.spectrum` and `measurements.waveform`, one entry a channel, and `peaks`; the view `readout` alone |
+| Tone generator | `tone`: `on`, `freq_hz`, `dbfs` (peak), `channels` (a mask of outputs, bit `c` for output `c + 1`), `lock_fft_bin` | State `tone`, with the frequency played and `applied_dbfs`; reply `tone.message` |
+| Signal sources | `source`: `slot` (0 to 7; the gateway makes slots 6 and 7 the pass-through of inputs 1 and 2), `kind`, `on`, the kind's fields as the panel shows them, and `channels` | State `sources.K`; reply `sources.K.message` |
+| Hold plots | `run`: `running` (`false` holds every page's plots, the program's too) | State `running` |
+
+: The main page's messages and their results. The window's names are `hft144d`, `hft116d`, `hft90d`, `flattop`,
+`blackmanharris7`, `albrecht7`, `blackmanharris`, `hann` and `rect`. {#tbl:main-page-rest}
+
+The readout, which the gateway sends at most five times a second while the view `readout` is on, carries the
+figures of the Measurements panel: `measurements.spectrum[c]` holds the fundamental's `f1_hz` and `level_dbfs`, the
+`harmonics`, `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, the noise figures and, where
+they apply, `intermod`, `multitone`, `crosstalk` and `jtest`, or `null` for a channel without a fundamental in the band;
+`measurements.waveform[c]` holds the waveform's figures, from `rms`, `pp` and `crest` to the pulse figures `rise_s`,
+`fall_s`, `overshoot_pct`, `width_s` and `duty_pct`. The figures are the gateway's, computed whatever views the plots
+have, and the same as the panel shows before its units.
+
+Settings sent without an `action` while the scope is stopped are kept and reach the engine at the next `run` or
+`single`. The page's Single frame of the spectrum and its Set for the J-test are sequences of these messages, not
+messages of their own: Single frame sends `continue` and then `stop` when the next spectrum comes.
+
+```json
+{"type": "scope", "span": 0.01, "mode": "auto", "trigger": "edge", "channel": 0, "level": 0.0,
+ "slope": "rising", "position": 0.1, "action": "run"}
+```
+
+```json
+{"type": "spectrum", "nfft": 8192, "window": "hft144d", "overlap": 0.5, "average": "linear",
+ "length_by": "count", "count": 16, "action": "restart"}
+```
+
+```json
+{"type": "tone", "on": true, "freq_hz": 997, "dbfs": -20, "channels": 3}
+```
+
+### A program that plays a tone and reads its distortion {#sec:main-page-rest-program}
+
+The program below plays tone 1, waits half a second for the tone to come through a wired interface to the input,
+restarts a linear average of 16 FFT frames, so that the average holds only frames measured with the tone, waits until
+it is complete, and reads the spectrum and the THD+N; it needs Python 3.9 or later and NumPy, its HTTP requests the
+standard library alone. The functions `post` and `trace` serve the programs of the other chapters as well.
+`frontend/examples/rest_example.py` takes the same steps with its checks, prints the strongest line and draws the
+scope and the spectrum.
+
+```python
+import json
+import struct
+import time
+import urllib.error
+import urllib.request
+
+import numpy as np
+
+URL = "http://127.0.0.1:8765"
+
+
+def post(message, wait=0):
+    """Sends one message; returns the answer, with replies, messages and sequences."""
+    request = urllib.request.Request(f"{URL}/api/v1/message?wait={wait}", data=json.dumps(message).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(request, timeout=wait + 30) as answer:
+        return json.load(answer)
+
+
+def trace(name, after=0, wait=0):
+    """The newest message under a name after sequence number `after`: (sequence, body), or None when none came."""
+    try:
+        with urllib.request.urlopen(f"{URL}/api/v1/traces/{name}?after={after}&wait={wait}", timeout=wait + 30) as r:
+            return None if r.status == 204 else (int(r.headers["Message-Sequence"]), r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # nothing has come under the name yet
+            return None
+        raise
+
+
+post({"type": "views", "scope": False, "spectrum": True, "spectrogram": False, "readout": True})
+try:
+    post({"type": "tone", "on": True, "freq_hz": 997, "dbfs": -20})
+    time.sleep(0.5)  # the tone's way from the output to the input
+    answer = post({"type": "spectrum", "average": "linear", "length_by": "count", "count": 16, "action": "restart"})
+    seq, deadline = answer["sequences"].get("readout", 0), time.monotonic() + 60
+    while True:  # until the average of 16 frames measured with the tone is complete
+        if time.monotonic() > deadline:
+            raise RuntimeError("no complete average within 60 s")
+        got = trace("readout", after=seq, wait=5)
+        if got is not None:
+            seq, readout = got[0], json.loads(got[1])
+            if readout.get("complete"):
+                break
+    _, frame = trace("spectrum")
+    kind, channels, points, flags, x0, dx = struct.unpack_from("<IIIIdd", frame, 0)
+    level_dbfs = np.frombuffer(frame, dtype="<f4", count=channels * points, offset=32).reshape(channels, points)
+    first = readout["measurements"]["spectrum"][0]  # None without a fundamental in the band
+    thdn = first and first.get("thdn_db")  # None where the figure has no value
+    print(f"peak {level_dbfs[0].max():.1f} dBFS; THD+N", "-" if thdn is None else f"{thdn:.1f} dB")
+finally:
+    post({"type": "tone", "on": False})
+    post({"type": "views", "scope": False, "spectrum": False, "spectrogram": False, "readout": False})
+```
+
+### What stays in the page {#sec:main-page-rest-page}
+
+The main page computes some of what it shows in its own script, from the traces and the state that a program receives
+as well; a program that wants them computes them the same way.
+
+- **The display.** The cursors and their readouts, Zoom, the vertical range and Auto, Draw and the band-limited curve,
+  the frequency axis, Top and Bottom, the spectrogram's history, orientation and slices, and the persistence's colours
+  and fade.
+- **The spectrum's views.** Units and the density view, the linear level axis, the octave bands and the band power are
+  computed from the spectrum; the `spectrum_view` message only keeps the page's choice of them in the gateway. The
+  background subtraction is the page's alone.
+- **Physical units.** The page converts full scale to volts and pascals with the calibration that the state's
+  `calibration` holds; the routes give full scale.
+- **Sequences and checks.** Single frame and Set for the J-test (above); the J-test pattern line and its marks; the
+  levels of a multitone's tones, which the page computes from the signal's tone levels and the sum's peak and sends as
+  `tones`, so that a program sends `tones` itself; and the page's refusal of a tone or a source with no output ticked,
+  which the gateway takes and plays on no output.
+- **Pictures** of the plots, which the page draws from its own canvases.
+
+The Save CSV buttons fetch files that the gateway builds: `GET /api/trace/scope.csv`, `GET /api/trace/spectrum.csv`
+(with `?units=density`, `?axis=linear` or both for the other views) and `GET /api/trace/measurements.csv`, each with the
+columns in physical units when a calibration is in force. These routes are outside `/api/v1/` and their answers carry
+no `Access-Control-Allow-Origin`, so that a program reads them while a page of another site in a browser cannot.
 
 ## What spoils a measurement {#sec:main-page-pitfalls}
 
