@@ -81,6 +81,7 @@ let helloQueued = false;
 let repaintDue = true;  // every slice to be drawn again at the next draw
 let stoppedDrawn = true;  // every slice drawn again since the slices stopped coming
 let staleDrawn = false;   // whether the last frame showed the stale mark (the one-second timer's test)
+let wfDrawn = null;       // the last frame's geometry, frequency axis, level scale and view, for a picture's bar
 let pic = null, spare = null;  // {cv, cx}: the picture and the canvas it is copied into, in device pixels
 let picKey = "";        // what the picture was drawn with: the geometry, the columns, the scale and the look
 let cols = null;        // the bins of each pixel column of the frequency axis (columns)
@@ -332,20 +333,27 @@ function showInfo(g) {
     }
     if (mark.title !== bg) mark.title = bg;
     if (!src) { say("wf-info", ""); say("wf-source", ""); return; }
+    const text = slicesText(g);
+    say("wf-info", text);
+    if ($("wf-info").title !== text) $("wf-info").title = text;
+    const source = rowsText() + (bg ? `; ${bg}` : "");
+    say("wf-source", source);
+    if ($("wf-source").title !== source) $("wf-source").title = source;
+}
+// The side panel's lines as text, for the panel and for a picture's bar (plot.captureInfo): the slices held of N, their
+// spacing and the stack's span, the slices drawn where Z draws part of it, the angle drawn where it differs; the rows'
+// channel, FFT length and window.
+function slicesText(g) {
     const dt = sliceSeconds(), t = Engineering.time(Math.max(dt, 1e-9)), n = N();
     const total = (n - 1) * dt, tt = Engineering.time(Math.max(total, 1e-9));
     const asked = parseFloat($("wf-angle").value) || 0;
     const part = g && g.n < n ? `; ${g.n} drawn` : "";
-    const text = `${Math.min(slices.length, n)} of ${n} slices ${(dt / t.scale).toPrecision(3)} ${t.unit} apart, ` +
+    return `${Math.min(slices.length, n)} of ${n} slices ${(dt / t.scale).toPrecision(3)} ${t.unit} apart, ` +
         `over ${(total / tt.scale).toPrecision(3)} ${tt.unit}` + part +
         (g && Math.abs(g.angle - asked) > 0.5 ? `; ${g.angle.toFixed(1)}° drawn` : "");
-    say("wf-info", text);
-    if ($("wf-info").title !== text) $("wf-info").title = text;
-    const source = `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
-        (context && context.fftWindow ? `, ${context.fftWindow}` : "") + (bg ? `; ${bg}` : "");
-    say("wf-source", source);
-    if ($("wf-source").title !== source) $("wf-source").title = source;
 }
+const rowsText = () => `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
+    (context && context.fftWindow ? `, ${context.fftWindow}` : "");
 
 // The floor of the stack under the picture, and the axes' labels with the slices' times (wf3d.js, Wf3d.drawFloor and
 // Wf3d.drawLabels), the time between slices this window's (sliceSeconds).
@@ -363,6 +371,7 @@ function draw() {
     showControls();
     if (!context || !src || slices.length === 0) {
         staleDrawn = false;
+        wfDrawn = null;
         P.message(window.opener ? "Waiting for the spectrogram's rows from the main page" :
             "Open the 3D waterfall from the main page's spectrogram (its 3D button)");
         P.frame("", "");
@@ -374,6 +383,7 @@ function draw() {
         return;
     }
     const g = geometry(P), C = columns(g), sc = scale(), L = look(), unit = context.unit || "dBFS";
+    wfDrawn = {g, ax: C.ax, sc, persp: !!P.glArea && perspectiveView()};
     if (P.glArea) {
         // drawn by WebGL (drawGl): the labels inside the plot area as page text, and in the perspective view all of
         // them at their projected places
@@ -536,6 +546,7 @@ function labelAdd(text, x, y, align, baseline) {
         e = document.createElement("span");
         e.className = "wf-label";
         e.setAttribute("aria-hidden", "true");
+        e.setAttribute("data-plot-text", "");  // drawn into a picture of the plot by capture.js (Section 170.13)
         host.appendChild(e);
         labelPool.push(e);
     }
@@ -1033,8 +1044,30 @@ function bgText() {
     const what = lastBg || "background subtracted";
     return k === held.length ? what : `${what}, in ${k} of ${held.length} slices`;
 }
-// A picture of the plot (capture.js) names it on its Shown line.
-plot.captureInfo = () => ({shown: bgText()});
+// A picture of the plot (capture.js; framework_plan.md, Section 170.13). Settings: the rows and the slices as the side
+// panel's lines give them, the view (the angle drawn in the oblique view, Height in both) and how the slices are drawn
+// and coloured. Shown: the ranges of X, Y and Z of the last frame drawn (wfDrawn, set by draw()), the axes' kinds, and
+// the background subtracted (bgText). Before the first slice, the background alone, as before.
+plot.captureInfo = () => {
+    if (!context || !src || !wfDrawn) return {shown: bgText()};
+    const opt = id => { const s = $(id), o = s.options[s.selectedIndex]; return o ? o.text : s.value; };
+    const {g, ax, sc, persp: inPersp} = wfDrawn, asked = parseFloat($("wf-angle").value) || 0;
+    const angle = Math.abs(g.angle - asked) > 0.5 ? g.angle.toFixed(1) : String(asked);
+    const view = inPersp ? `perspective view, height ${opt("wf-height")}`
+                         : `oblique view at ${angle}°, height ${opt("wf-height")}`;
+    const look = ($("wf-draw").value === "lines" ? "lines" : "filled") + ", " +
+        ($("wf-colour").value === "map" ? `coloured by level, ${opt("wf-cmap")}` : "in the channel's colour");
+    const settings = `${rowsText()} · ${slicesText(g)} · ${view} · ${look}`;
+    const unit = context.unit || "dBFS", num = v => String(Number(v.toPrecision(4)));
+    const x = `X ${Engineering.frequency(ax.fmin)} to ${Engineering.frequency(ax.fmax)}, ` +
+        `${$("wf-faxis").value === "lin" ? "linear" : "logarithmic"}`;
+    const y = sc.lin ? `Y ${num(sc.aFrom)} to ${num(sc.aTop)} ${sc.unit}, linear`
+                     : `Y ${num(sc.bottom)} to ${num(sc.top)} ${unit}`;
+    const z = zRange(), t = Engineering.time(Math.max(z.to, 1e-9));
+    const zs = `Z ${num(z.from / t.scale)} to ${num(z.to / t.scale)} ${t.unit}`;
+    const bg = bgText();
+    return {settings, shown: `${x} · ${y} · ${zs}` + (bg ? `; ${bg}` : "")};
+};
 
 // No row from the main page for 3 s, or for three row intervals where those are longer: the plot's stale mark.
 const stale = () => performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval);

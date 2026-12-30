@@ -879,7 +879,10 @@ console.log("the background subtracted on the main page");
           yes(run("bgMarkShown") === true && elements["wf-bg-mark"].title === mixed), 1, 0);
     check("  the line under Clear ends with it (1 = yes)", yes(elements["wf-source"].textContent.endsWith(`; ${mixed}`)),
           1, 0);
-    check("  a picture's Shown line is it (plot.captureInfo; 1 = yes)", yes(run("plot.captureInfo().shown") === mixed), 1, 0);
+    // the line gives the ranges drawn first since Section 170.13, the background after them, or alone before a frame
+    const shownLine = run("plot.captureInfo().shown");
+    check("  a picture's Shown line ends with it (plot.captureInfo; 1 = yes)",
+          yes(shownLine === mixed || shownLine.endsWith(`; ${mixed}`)), 1, 0);
     check("  Bottom takes an entry of its own at the main page's -127, transient (1 = yes)",
           yes(sel.value === "-127.0" && sel.options.some(o => o.dataset.bg && o.dataset.transient && o.value === "-127.0")),
           1, 0);

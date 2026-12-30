@@ -47893,6 +47893,52 @@ the user to ask for, would show which element overflows. The fix holds whatever 
 `capture_check.py` now checks that the menu does not scroll; it has not been run since. Status: fixed, not seen in a
 browser.
 
+### 170.13 The 3D waterfall's picture: its labels drawn by WebGL, and its settings in the bar
+
+**Why.** The user found that a picture of the 3D waterfall drawn by WebGL lost its axis labels, and asked that the
+waterfall's picture carry a useful bar with its settings at the top, as the main page's plots have (170.7).
+
+**What lost the labels.** Drawn by WebGL, the waterfall writes each label whose anchor lies inside the plot area as page
+text, a `span` of class `wf-label` laid over the canvas (`waterfall.js`, `labelAdd`; Section 156.13), so that no 2D
+canvas lies over the picture that WebGL draws; the labels in the margins go to the margins' canvases. The capture copies
+the plot's canvases and draws the cursor's HTML lines (170.6), so a picture held the margins' labels and none of those
+inside the plot area: in the oblique view the five labels that lie there, in the perspective view all of them, since
+there every label stands at its projected place inside the plot area. Drawn in 2D, the labels are on the canvas, and
+the pictures held them. A comparison of the whole plot with a screenshot did not see the loss: the labels' pixels are
+0.04 % (oblique) and 0.20 % (perspective) of the plot's, under the 0.5 % it allows. Within the labels' own boxes, 18 %
+and 26 % of the pixels differed.
+
+**The fix.** A page marks the text it lays over a plot in HTML with the attribute `data-plot-text`, in the canvas's
+parent, and the capture draws each such element shown at its box, in its font and colour, its font box centred in the
+element's box as the page lays out a line (`capture.js`, `htmlTexts` and `compose`); `waterfall.js` marks its labels.
+The capture draws them on a transparent canvas first and lays that over the picture: on the picture's own canvas,
+which is opaque, the browser smooths text with coloured fringes, where it smooths the page's text and the plots' own
+canvases in grey.
+
+**The bar.** The waterfall gives `captureInfo` (170.7) both lines, from the last frame drawn:
+
+- Settings: the rows (the input, the FFT's length and window) and the slices (those held of the stack's number, their
+  spacing and the stack's span, as the side panel's lines give them), the view (oblique at its angle as drawn, or
+  perspective, and the Height) and how the slices are drawn and coloured, for example "Settings: Input 1, 4096-point
+  FFT, Hann · 40 of 60 slices 42.7 ms apart, over 2.52 s · perspective view, height 55 % · filled, in the channel's
+  colour";
+- Shown: the ranges of X (the frequency axis drawn, logarithmic or linear), Y (the level scale's Bottom and Top in the
+  units shown, or the amplitudes on a linear Level axis) and Z (the slices' ages drawn), then the background
+  subtracted as before (Section 172.7), for example "Shown: X 20 Hz to 24 kHz, logarithmic · Y -140 to 0 dBFS · Z 0 to
+  2.517 s".
+
+Before the first frame the Shown line is the background's alone, as before.
+
+**Checks.** `frontend/checks/wf_capture_check.py` (new) draws the made-up rows in 2D (oblique) and by WebGL (oblique
+and perspective), and compares the picture's plot with a screenshot and, drawn by WebGL, the labels' boxes alone: 0.0 %
+of their pixels differ, against at most 10 %, where 18 % and 26 % differed before the fix. It also reads both lines of
+the bar. All its checks pass on Windows; a browser without WebGL2 skips the WebGL parts with the reason
+(`zoom_render_check.skip`). `waterfall_page_check.js` now asks that the Shown line end with the background's text, the
+ranges coming first. `capture_check.py`, `waterfall_render_check.py`, `wf_gl_render_check.py` and the 36 Node checks
+pass. In one of three runs the main page's low-power spectrogram at a density of 2 differed by 1.35 % in
+`capture_check.py`, against its 0.5 %, and by 0.46 % in the other two runs, as on the code before this change: that
+comparison lies close to its limit, and the change touches no part of that page.
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,

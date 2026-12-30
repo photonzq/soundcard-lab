@@ -9,7 +9,8 @@
 // a picture without the cursor: the capture sends the canvas a pointerleave of its own, which every page answers by
 // hiding its cursor, and copies after the page's next drawing; a cursor the user has pinned stays, as the page draws
 // it. The cursor's lines that a page lays over the plot in HTML (the main page's scope and spectrum, and over a WebGL
-// plot area) are drawn by the capture at their places; those a page draws on the canvas are in the copy already.
+// plot area) are drawn by the capture at their places; those a page draws on the canvas are in the copy already. So is
+// the text a page lays over the plot in HTML and marks data-plot-text (the 3D waterfall's labels over a WebGL plot area).
 //
 // Every plot registers itself in globalThis.ScmPlots (plot.js and lockin.js, the two Plot classes), with its canvas,
 // its margins m, its plot area's size pw and ph, and, for a plot area that WebGL draws, glArea (sgramgl.js), whose
@@ -119,6 +120,17 @@
         return lines;
     }
 
+    // The text a page lays over the plot in HTML, marked data-plot-text, in the canvas's parent: the 3D waterfall's
+    // labels inside a plot area that WebGL draws (waterfall.js, labelAdd), which no canvas holds (framework_plan.md,
+    // Section 170.13). Each with its box in the page's CSS pixels, its font and its colour as shown.
+    function htmlTexts(P) {
+        const parent = P.canvas.parentElement;
+        if (!parent) return [];
+        return [...parent.querySelectorAll(":scope > [data-plot-text]")].filter(e => shown(e) && textOf(e))
+            .map(e => { const s = getComputedStyle(e);
+                        return {text: textOf(e), box: e.getBoundingClientRect(), font: s.font, colour: s.color}; });
+    }
+
     const two = n => String(n).padStart(2, "0");
     const dateText = t => `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ` +
                           `${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}`;
@@ -195,6 +207,30 @@
             const r = cv.getBoundingClientRect();
             if (r.width <= 0 || r.height <= 0) continue;
             g.drawImage(cv, (r.left - b.left) * s, (r.top - b.top + barH) * s, r.width * s, r.height * s);
+        }
+        // the page's text over the plot, its font box centred in the element's box as the page lays a line out; drawn
+        // on a transparent canvas first, whose text the browser smooths in grey as it does the page's text and the
+        // plots' own canvases, where the picture's opaque canvas would give it coloured fringes
+        const texts = htmlTexts(P);
+        if (texts.length) {
+            const layer = document.createElement("canvas");
+            layer.width = out.width;
+            layer.height = out.height;
+            const t2 = layer.getContext("2d");
+            t2.scale(s, s);
+            t2.translate(-b.left, barH - b.top);
+            t2.textAlign = "left";
+            t2.textBaseline = "alphabetic";
+            for (const t of texts) {
+                t2.font = t.font;
+                t2.fillStyle = t.colour;
+                const m = t2.measureText(t.text);
+                const asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
+                const y = Number.isFinite(asc) && Number.isFinite(desc)
+                    ? t.box.top + (t.box.height - asc - desc) / 2 + asc : t.box.bottom - 0.25 * t.box.height;
+                t2.fillText(t.text, t.box.left, y);
+            }
+            g.drawImage(layer, 0, 0);
         }
         const hair = htmlCursorLines(P);
         if (hair.length) {

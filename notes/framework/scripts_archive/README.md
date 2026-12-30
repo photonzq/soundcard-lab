@@ -4194,3 +4194,10 @@ script, the numbers computed for the chapters, and their commits.
 |---|---|---|
 | `branch_sync/merge_android_port.py` | Merged android-port into main (8846c8c1, main the first parent) with git merge-tree's tree, commit-tree and the repository's identity, moved main only from the commit named, gave the shared index and the working files the merged text where they held main's, then fast-forwarded android-port's worktree to the merge. Arguments: main's commit, android-port's commit, the worktree. Run from the repository's root. | Historical |
 | `branch_sync/commit_branch_sync.py` | These rows and the two scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The 3D waterfall's picture (`wf_picture/`, plan Section 170.13)
+
+| Script | What it does | Output |
+|---|---|---|
+| `wf_picture/edit_wf_picture_notes.py` | Plan Section 170.13, interfaces.md Section 9.15 (the page text marked `data-plot-text`, the waterfall's two lines) and these rows. Argument: the repository root. | Historical |
+| `wf_picture/label_zoom.py` | A label cropped from a picture and from the screenshot of `wf_capture_check.py`, enlarged one above the other, as the coloured fringes of text on the picture's opaque canvas were seen. Arguments: the check's output folder. | A PNG beside them |

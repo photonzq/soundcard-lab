@@ -3174,12 +3174,16 @@ is not preserved. Above the plot a bar in an 11 px font holds, line by line:
   settings: the magnitude's scale, smoothing, unit, loop margins and limits, the phase's view and wrap, the group
   delay's view and smoothing, the harmonics' source, the loop plot's range and critical point, the time response's
   kind, DC and span, the impulse's gate and view, the room's band and the STI's level sources (framework_plan.md,
-  Section 170.10);
+  Section 170.10). The 3D waterfall's "Settings:" gives its rows and slices, its view and how the slices are drawn,
+  and its "Shown:" the ranges of X, Y and Z drawn, then the background subtracted (framework_plan.md, Section
+  170.13);
 - "Cursor:" and the plot's visible cursor readouts (`.cursor-readout` in the heading, or after it and before the next
   heading).
 
 The cursor's lines that a page lays over the plot in HTML (`.trace-hair`, `.sg-gl-cursor`) are drawn into the picture,
-dashed; those a page draws on the canvas are in the copy already.
+dashed; those a page draws on the canvas are in the copy already. Text that a page lays over the plot in HTML, marked
+with the attribute `data-plot-text` in the canvas's parent (the 3D waterfall's labels over a plot area that WebGL
+draws), is drawn into the picture at its place, in its font and colour (framework_plan.md, Section 170.13).
 
 **A right-click in a margin.** Outside the plot area (the margins `m` around `pw` by `ph`) the capture sends the canvas
 a `pointerleave` of its own, which every page answers by hiding its cursor, and copies after the page's next drawing
