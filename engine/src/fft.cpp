@@ -135,6 +135,10 @@ int fft_real_inverse(const FftReal* f, const float* in, float* out) {
     return 0;
 }
 
+// ---- the interface's version (fft.h) -------------------------------------------------------------------------------
+
+uint32_t fft_interface_version() { return kFftInterfaceVersion; }
+
 // ---- the default wisdom file -----------------------------------------------------------------------------------------
 
 #ifdef _WIN32
@@ -155,7 +159,7 @@ static std::string utf8_of(const wchar_t* w) {
 // Section 2: "All paths set in these environment variables must be absolute. If an implementation encounters a
 // relative path in any of these variables it should consider the path invalid and ignore it", which is the test
 // cache[0] == '/' below.
-// The wisdom is a cache in that sense: fft_wisdom can always measure it again.
+// The wisdom is a cache in that sense: the launcher can always measure it again.
 void fft_default_wisdom_path(const char* program, char* path, unsigned len) {
     std::string base;
 #ifdef _WIN32
@@ -250,6 +254,7 @@ void save_wisdom() {
     if (f == nullptr) {
         std::printf("fft: the wisdom file %s.tmp could not be written; the measurement is kept for this run only\n",
                     g_wisdom.c_str());
+        std::fflush(stdout);  // each line flushed: in the shared library, a buffer apart from the program's (fft.h)
         return;
     }
     fftw_export_wisdom_to_file(f);
@@ -259,6 +264,7 @@ void save_wisdom() {
         std::filesystem::remove(tmp, ec);
         std::printf("fft: the wisdom file %s could not be replaced; the measurement is kept for this run only\n",
                     g_wisdom.c_str());
+        std::fflush(stdout);
     }
 }
 
@@ -272,7 +278,7 @@ std::string version_text() {
 
 }  // namespace
 
-// The wisdom file read again (under g_planner): fft_wisdom may have measured a length since this program read it.
+// The wisdom file read again (under g_planner): a launcher may have measured a length since this program read it.
 static bool import_wisdom() {
     if (g_wisdom.empty()) return false;
     FILE* f = open_utf8(g_wisdom, false);
@@ -312,14 +318,15 @@ static FftRealD* create(uint32_t n, bool reused) {
         std::lock_guard<std::mutex> lock(g_planner);
         const int len = static_cast<int>(n);
         if (reused && g_measure) {
-            // A length fft_wisdom measured is planned from the wisdom at once; the file is read again once if the
+            // A length the launcher measured is planned from the wisdom at once; the file is read again once if the
             // wisdom in memory lacks it. Nothing is measured here (framework_plan.md, Section 98): a length still
             // missing is estimated below, and said once on the console.
             // The flags, from the FFTW manual, Section 4.3.2 "Planner Flags": FFTW_WISDOM_ONLY "is a special planning
             // mode in which the plan is only created if wisdom is available for the given problem, and otherwise a
             // NULL plan is returned", and it does not overwrite the arrays; combined with FFTW_MEASURE it takes wisdom
             // made at that rigour or higher ("if wisdom is available for the given problem that was created with
-            // equal-or-greater planning rigor, then the more rigorous wisdom is used"), which is what fft_wisdom made.
+            // equal-or-greater planning rigor, then the more rigorous wisdom is used"), which is what the launcher's
+            // measurement made.
             // FFTW_PRESERVE_INPUT "specifies that an out-of-place transform must not change its input array"; it is
             // already r2c's default but is written out, because fft_reald_forward passes the callers' const input.
             // fft_measure_lengths measures with the same FFTW_MEASURE | FFTW_PRESERVE_INPUT, so its wisdom serves here.
@@ -330,8 +337,8 @@ static FftRealD* create(uint32_t n, bool reused) {
             if (f->fwd == nullptr &&
                 std::find(g_said_missing->begin(), g_said_missing->end(), n) == g_said_missing->end()) {
                 g_said_missing->push_back(n);
-                std::printf("fft: %u points are not in the wisdom file, so their plan is estimated (run fft_wisdom, "
-                            "as the launcher and the start scripts do, to measure them)\n", n);
+                std::printf("fft: %u points are not in the wisdom file, so their plan is estimated (soundcardlab, "
+                            "the package's launcher, measures them before it starts the engine)\n", n);
                 std::fflush(stdout);
             }
         }
@@ -461,7 +468,7 @@ bool fft_planning_configure(bool measure, const char* wisdom, char* err, unsigne
     std::fclose(f);
     if (ok) return true;
     if (err != nullptr && errlen > 0)
-        std::snprintf(err, errlen, "the FFT wisdom file %s could not be read: plans are estimated until fft_wisdom "
+        std::snprintf(err, errlen, "the FFT wisdom file %s could not be read: plans are estimated until the launcher "
                       "measures the lengths again", g_wisdom.c_str());
     return false;
 }
@@ -491,7 +498,7 @@ unsigned fft_measure_lengths(const uint32_t* lengths, unsigned count) {
             if (measured == 0)
                 std::printf("fft: measuring the fastest transform of each FFT length not yet measured on this computer, "
                             "once, for the engine and the gateway; the first time takes about a minute (about 12 s at "
-                            "524288 points alone), later runs end at once\n");
+                            "524288 points alone), later starts skip it\n");
             std::printf("fft: measuring %u points ...\n", n);
             std::fflush(stdout);
             const auto t0 = std::chrono::steady_clock::now();
@@ -516,6 +523,8 @@ unsigned fft_measure_lengths(const uint32_t* lengths, unsigned count) {
     }
     return measured;
 }
+
+bool fft_backend_measures() { return true; }
 
 bool fft_reald_planned_from_wisdom(const FftRealD* f) { return f != nullptr && f->from_wisdom; }
 
@@ -658,6 +667,7 @@ const char* fft_backend_text() {
 }
 
 unsigned fft_measure_lengths(const uint32_t*, unsigned) { return 0; }
+bool fft_backend_measures() { return false; }
 bool fft_reald_planned_from_wisdom(const FftRealD*) { return false; }
 void fft_forget_wisdom() {}
 
@@ -833,6 +843,7 @@ const char* fft_backend_text() { return "pocketfft"; }
 #endif
 
 unsigned fft_measure_lengths(const uint32_t*, unsigned) { return 0; }
+bool fft_backend_measures() { return false; }
 bool fft_reald_planned_from_wisdom(const FftRealD*) { return false; }
 void fft_forget_wisdom() {}
 #endif

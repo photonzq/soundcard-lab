@@ -11,7 +11,8 @@
 //     wisdom in memory lacks a length, a damaged file reported (framework_plan.md, Section 98); and plans made, used
 //     and destroyed from four threads at once;
 //   - one plan used by four threads at once, as the spectrum shares its plans;
-//   - with oneMKL, its sequential layer: one thread.
+//   - with oneMKL, its sequential layer: one thread;
+//   - the interface of the FFT library: its version, and whether it measures (framework_plan.md, Section 178.6).
 // Each check prints ok or FAIL, its name, value, reference, error and tolerance.
 #include <atomic>
 #include <chrono>
@@ -195,7 +196,7 @@ static void check_wisdom() {
     check("  no wisdom file written while the program runs (1 = none)", fs::exists(file, ec) ? 0 : 1, 1, 0);
     fft_reald_destroy(f);
 
-    // fft_wisdom's step: the length measured into the file.
+    // The launcher's step: the length measured into the file.
     auto t0 = std::chrono::steady_clock::now();
     const unsigned measured = fft_measure_lengths(&n, 1);
     const double first = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -226,7 +227,7 @@ static void check_wisdom() {
         check("  its spectrum against the estimated one's (error over sum |x_n|)", rel_diff(out, ref, x), 0.0, 1e-14);
         fft_reald_destroy(f);
 
-        // A program that read the file before fft_wisdom measured: the wisdom in memory dropped, the file read again.
+        // A program that read the file before the launcher measured: the wisdom in memory dropped, the file read again.
         fft_forget_wisdom();
         f = fft_reald_create_reused(n);
         check("with the wisdom in memory dropped, a reused plan reads the file again and is planned from it (1 = yes)",
@@ -309,11 +310,22 @@ static void check_shared_plan() {
           bad.load(), 0, 0);
 }
 
+// The interface of the FFT library (fft.h; framework_plan.md, Sections 178.5 and 178.6): the version of its functions,
+// which the launcher, the engine and the gateway compare with fft.h's, and whether it measures, true of FFTW alone.
+static void check_interface() {
+    check("the FFT functions' version (fft_interface_version) against fft.h's kFftInterfaceVersion",
+          fft_interface_version(), kFftInterfaceVersion, 0);
+    const bool fftw = std::strncmp(fft_backend_text(), "FFTW", 4) == 0;
+    check("measures its plans (fft_backend_measures; 1: yes), as FFTW alone does", fft_backend_measures() ? 1 : 0,
+          fftw ? 1 : 0, 0);
+}
+
 int main() {
     std::printf("FFT: %s\n", fft_backend_text());
 #ifdef SCM_MKL
     check("oneMKL's sequential layer: threads it may use (mkl_get_max_threads)", mkl_get_max_threads(), 1, 0);
 #endif
+    check_interface();
     check_against_dft();
     check_against_pocketfft();
     check_alignment_and_in_place();

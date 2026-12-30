@@ -265,8 +265,8 @@ static void usage() {
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
         "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
-        "  --fftw-wisdom FILE|off  with FFTW: the file of the measured FFT plans, which fft_wisdom fills (the\n"
-        "                       launcher and the start scripts run it first) and the gateway reads too (default\n"
+        "  --fftw-wisdom FILE|off  with FFTW: the file of the measured FFT plans, which the launcher fills before\n"
+        "                       it starts the engine and the gateway reads too (default\n"
         "                       fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache on\n"
         "                       Linux); a length it lacks is estimated; off: every plan estimated, no file\n"
         "  --instance K         this engine's instance of the program, 1 to 100 (default 1); from 2 on its directory\n"
@@ -1156,14 +1156,23 @@ int main(int argc, char** argv) {
                     o.pilot_search_s);
     // The FFT's planning (fft.h): the spectrum's plans measured and kept in the wisdom file, unless --fftw-wisdom off.
     {
+        // The package's FFT library (scmfft in bin/, SCM_FFT_SHARED) must export this engine's version of fft.h's
+        // functions, or it is refused rather than called wrongly (framework_plan.md, Section 178.5); a build with the
+        // layer linked in always does.
+        if (fft_interface_version() != kFftInterfaceVersion) {
+            std::printf("the FFT library (scmfft in bin/) exports version %u of the FFT functions, this engine needs "
+                        "version %u: unpack the package anew\n",
+                        static_cast<unsigned>(fft_interface_version()), static_cast<unsigned>(kFftInterfaceVersion));
+            plat_done();
+            return 1;
+        }
         const bool measure = std::strcmp(o.fftw_wisdom, "off") != 0;
         char wisdom[1024] = "", why[1200] = "";
         if (measure && o.fftw_wisdom[0] != 0) std::snprintf(wisdom, sizeof(wisdom), "%s", o.fftw_wisdom);
         else if (measure) fft_default_wisdom_path("engine", wisdom, sizeof(wisdom));
         if (!fft_planning_configure(measure, wisdom, why, sizeof(why))) std::printf("%s\n", why);
-        const bool fftw = std::strncmp(fft_backend_text(), "FFTW", 4) == 0;
-        if (fftw && measure && wisdom[0] != 0)
-            std::printf("FFT: %s, wisdom in %s (measured by fft_wisdom; the engine measures nothing)\n",
+        if (fft_backend_measures() && measure && wisdom[0] != 0)
+            std::printf("FFT: %s, wisdom in %s (measured by the launcher; the engine measures nothing)\n",
                         fft_backend_text(), wisdom);
         else
             std::printf("FFT: %s\n", fft_backend_text());

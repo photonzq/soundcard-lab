@@ -13,4 +13,8 @@ scm_icon_resource(launcher soundcardlab.ico)
 if(WIN32)
     # iphlpapi: the listening sockets and their owners (port_owner.h)
     target_link_libraries(launcher PRIVATE ws2_32 shell32 iphlpapi)
+else()
+    # dlopen, for the FFT library that the launcher measures FFTW's plans with (launcher.cpp, measure_fft): in libdl
+    # with glibc before 2.34, in libc since
+    target_link_libraries(launcher PRIVATE ${CMAKE_DL_LIBS})
 endif()

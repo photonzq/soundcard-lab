@@ -50,8 +50,8 @@
 // k = 0 .. N/2 only, and for real signals A_{N-k} = conj(A_k) and B_{N-k} = conj(B_k), the Hermitian symmetry of a
 // real signal's DFT, J. O. Smith III, "Mathematics of the DFT", section "Symmetry", cited in fft.h, which gives the
 // second form.)
-// (fft_wisdom measures every power of two from 16 to 1048576; framework_plan.md, Section 98), estimated without it;
-// nothing is measured while the engine runs.
+// (the launcher measures every power of two from 16 to 1048576; framework_plan.md, Sections 98 and 178.6), estimated
+// without it; nothing is measured while the engine runs.
 //
 // A phase offset set on the demodulator while the zoom runs (Auto phase, or one set live) turns the tapped product by a
 // constant; the zoom turns it back by the difference from the offset in force at its last reset, so that a record goes

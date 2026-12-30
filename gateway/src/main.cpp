@@ -220,7 +220,7 @@ int main(int argc, char** argv) {
                         "opens the page; --mdns-name sets the name (at most 63 bytes), --no-mdns switches it\noff.\n"
                         "Without --web the pages are taken from web/ "
                         "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file of measured "
-                        "FFT plans, which fft_wisdom fills and the gateway only\nreads (default the engine's: "
+                        "FFT plans, which the launcher fills and the gateway only\nreads (default the engine's: "
                         "fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); "
                         "off estimates every plan (engine/src/fft.h).\n");
             return a == "--help" || a == "-h" ? 0 : 2;
@@ -257,8 +257,17 @@ int main(int argc, char** argv) {
         }
     }
     if (web.empty()) web = default_web();
+    // The package's FFT library (scmfft in bin/, SCM_FFT_SHARED) must export this gateway's version of fft.h's
+    // functions, or it is refused rather than called wrongly (framework_plan.md, Section 178.5); a build with the
+    // layer linked in always does.
+    if (fft_interface_version() != kFftInterfaceVersion) {
+        std::printf("the FFT library (scmfft in bin/) exports version %u of the FFT functions, this gateway needs "
+                    "version %u: unpack the package anew\n",
+                    static_cast<unsigned>(fft_interface_version()), static_cast<unsigned>(kFftInterfaceVersion));
+        return 1;
+    }
     // The FFT's planning (fft.h): the spectrogram's and the spectrum's plans from the engine's wisdom file, which
-    // fft_wisdom fills; the gateway measures nothing (framework_plan.md, Section 98). Unless off.
+    // the launcher fills; the gateway measures nothing (framework_plan.md, Section 98). Unless off.
     const bool fft_measure = fftw_wisdom != "off";
     char wisdom[1024] = "", why[1200] = "";
     if (fft_measure && !fftw_wisdom.empty()) std::snprintf(wisdom, sizeof(wisdom), "%s", fftw_wisdom.c_str());
@@ -288,8 +297,8 @@ int main(int argc, char** argv) {
 #endif
     gw_log("accent %s (%s)", G->accent_dark1.c_str(), G->accent_source.c_str());
     if (!wisdom_read) gw_log("%s", why);
-    if (std::strncmp(fft_backend_text(), "FFTW", 4) == 0 && fft_measure && wisdom[0] != 0)
-        gw_log("FFT: %s, wisdom in %s (measured by fft_wisdom; the gateway measures nothing)", fft_backend_text(),
+    if (fft_backend_measures() && fft_measure && wisdom[0] != 0)
+        gw_log("FFT: %s, wisdom in %s (measured by the launcher; the gateway measures nothing)", fft_backend_text(),
                wisdom);
     else
         gw_log("FFT: %s", fft_backend_text());

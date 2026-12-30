@@ -59,14 +59,14 @@ endif()
 
 find_package(Threads REQUIRED)
 
-# The portable core: ring, block records, events, shared-memory layout, packet ingest, FFT, spectrum,
-# generator, output ring, demodulator and delay estimator. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
+# The portable core: ring, block records, events, shared-memory layout, packet ingest, FFT (src/fft.cpp, below),
+# spectrum, generator, output ring, demodulator and delay estimator. It uses no operating-system interface, so it also
+# builds on Linux (the linux-tsan preset).
 add_library(engine_core STATIC
     src/harmonic_sum.cpp
     src/sample.cpp
     src/ingest.cpp
     src/asio_core.cpp
-    src/fft.cpp
     src/spectrum.cpp
     src/correlation.cpp
     src/generator.cpp
@@ -137,6 +137,56 @@ target_include_directories(engine_yyjson SYSTEM PUBLIC ${SCM_YYJSON_DIR})
 target_link_libraries(engine_core PUBLIC engine_yyjson)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
+# The FFT layer (src/fft.h, src/fft.cpp) with its double-precision library (below). With SCM_FFT_SHARED, the packages'
+# build (CMakePresets.json), it is a shared library of its own, scmfft (scmfft.dll, libscmfft.so), which the engine,
+# the gateway and the check programs link and the launcher loads to measure FFTW's plans; it exports the functions of
+# fft.h alone, so that FFTW's names and those of its runtime stay inside it, and a library of another FFT built behind
+# the same functions can take its place (framework_plan.md, Sections 178.4 to 178.6). Without it, the default and the
+# checks' build, the layer is part of engine_core, and the gateway compiles it into its own library.
+option(SCM_FFT_SHARED "Build the FFT layer with its FFT library as one shared library, scmfft, beside the programs" OFF)
+if(SCM_FFT_SHARED)
+    if(ANDROID)  # the Android build keeps the layer linked in (Section 178.4)
+        message(FATAL_ERROR "SCM_FFT_SHARED: the Android build links the FFT layer into its programs; configure "
+                            "without it")
+    endif()
+    add_library(scmfft SHARED src/fft.cpp)
+    target_include_directories(scmfft PUBLIC src)
+    target_include_directories(scmfft SYSTEM PRIVATE third_party/pocketfft)
+    # SCM_FFT_BUILDING_LIBRARY marks fft.h's functions for export; SCM_FFT_SHARED, for the programs that link the
+    # library, for import (fft.h, SCM_FFT_API)
+    target_compile_definitions(scmfft PRIVATE SCM_FFT_BUILDING_LIBRARY INTERFACE SCM_FFT_SHARED)
+    # Linux: nothing visible but what fft.h marks (MSVC exports only what is marked); the static FFTW and the static
+    # C++ runtime linked into the library (the root CMakeLists.txt) keep their names inside it (--exclude-libs)
+    set_target_properties(scmfft PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden
+                                            VISIBILITY_INLINES_HIDDEN ON)
+    if(NOT WIN32)
+        target_link_options(scmfft PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
+    target_link_libraries(scmfft PRIVATE Threads::Threads)
+    scm_version_resource(scmfft "soundcardlab FFT library")
+    target_link_libraries(engine_core PUBLIC scmfft)
+    # Windows finds a program's DLLs in its own folder first: in the build folder the library is copied to the check
+    # programs' folder (diagnostics/CMakeLists.txt) and, in the package's build, to the gateway's; the engine is built
+    # beside it. The package holds one copy, in bin/ beside the programs. On Linux the build's run path finds it.
+    if(WIN32)
+        set(scm_fft_copies "")
+        if(NOT CMAKE_BINARY_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
+            list(APPEND scm_fft_copies "${CMAKE_BINARY_DIR}" "${CMAKE_BINARY_DIR}/gateway")
+        endif()
+        foreach(dir IN LISTS scm_fft_copies)
+            add_custom_command(TARGET scmfft POST_BUILD
+                               COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+                               COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:scmfft>" "${dir}"
+                               VERBATIM)
+        endforeach()
+    endif()
+    set(scm_fft_target scmfft)
+    set(scm_fft_scope PRIVATE)  # the programs see fft.h alone, whichever FFT library the file holds
+else()
+    target_sources(engine_core PRIVATE src/fft.cpp)
+    set(scm_fft_target engine_core)
+    set(scm_fft_scope PUBLIC)
+endif()
 # FFTW 3.3.10 (GPL-2.0-or-later) for the double-precision transforms (fft.h; framework_plan.md, Section 73): the static
 # FFTW that packaging/build_deps_* builds, found through FFTW3_ROOT (its install folder). Without it, pocketfft.
 option(ENGINE_FFTW "Use the static FFTW found through FFTW3_ROOT for the double-precision transforms" OFF)
@@ -150,17 +200,17 @@ if((ENGINE_FFTW AND ENGINE_MKL) OR (ENGINE_PFFFT AND (ENGINE_FFTW OR ENGINE_MKL)
 endif()
 if(ENGINE_FFTW)
     find_package(FFTW3 CONFIG REQUIRED)
-    target_compile_definitions(engine_core PUBLIC SCM_FFTW)
-    target_link_libraries(engine_core PUBLIC FFTW3::fftw3)
+    target_compile_definitions(${scm_fft_target} ${scm_fft_scope} SCM_FFTW)
+    target_link_libraries(${scm_fft_target} ${scm_fft_scope} FFTW3::fftw3)
     message(STATUS "Engine FFT: FFTW ${FFTW3_VERSION} from ${FFTW3_DIR}")
 elseif(ENGINE_MKL)
     include(cmake/scm_mkl.cmake)
-    scm_link_mkl(engine_core)
+    scm_link_mkl(${scm_fft_target})
 elseif(ENGINE_PFFFT)
     include(cmake/scm_pffft.cmake)
     scm_add_pffft(engine_pffft "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pffft")
-    target_compile_definitions(engine_core PUBLIC SCM_PFFFT)
-    target_link_libraries(engine_core PUBLIC engine_pffft)
+    target_compile_definitions(${scm_fft_target} ${scm_fft_scope} SCM_PFFFT)
+    target_link_libraries(${scm_fft_target} ${scm_fft_scope} engine_pffft)
     message(STATUS "Engine FFT: PFFFT 1.3.2 for its lengths, pocketfft for the others")
 else()
     message(STATUS "Engine FFT: pocketfft")
@@ -262,13 +312,6 @@ endif()
 # (frontend/scm_client/atomics.py). No program loads it, so it is built with the check programs (the target
 # `diagnostics`, below) or by its name, not by the default target (interfaces.md, Section 7.2).
 add_library(shm_access SHARED EXCLUDE_FROM_ALL src/shm_access.cpp)
-
-# fft_wisdom, with FFTW only: measures FFTW's plans into the wisdom file that the engine and the gateway read
-# (apps/fft_wisdom.cpp; framework_plan.md, Section 98). oneMKL and pocketfft measure nothing.
-if(ENGINE_FFTW)
-    add_executable(fft_wisdom apps/fft_wisdom.cpp)
-    target_link_libraries(fft_wisdom PRIVATE engine_core)
-endif()
 
 # The check programs and tools (diagnostics/README.md), built on request: the target `diagnostics` or each by name.
 add_subdirectory(diagnostics EXCLUDE_FROM_ALL)

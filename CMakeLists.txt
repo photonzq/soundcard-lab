@@ -28,6 +28,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # libasound stay shared, as every distribution has them (glibc: the oldest the package supports is the one it was
     # built on).
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
+    # the same for the FFT library (SCM_FFT_SHARED), which keeps the runtime's names inside it (--exclude-libs,
+    # engine/CMakeLists.txt)
+    string(APPEND CMAKE_SHARED_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
     # Every function and datum in a section of its own, and the linker dropping what nothing reaches, as MSVC's /Gy
     # and /OPT:REF do for the Windows build (framework_plan.md, Section 43.3, item 4); the libraries built before
     # (FFTW, HDF5, zlib-ng) lose their objects that nothing reaches.
@@ -69,7 +72,8 @@ add_subdirectory(launcher)
 
 # ---- the package's folder --------------------------------------------------------------------------------------------
 #   soundcardlab            the launcher (soundcardlab.exe on Windows)
-#   bin/                 engine, gateway, recorder
+#   bin/                 engine, gateway, recorder, and with SCM_FFT_SHARED the FFT library (scmfft.dll,
+#                        libscmfft.so) that the engine and the gateway load and the launcher measures with
 #   web/                 the pages
 #   examples/            Python programs that use the program: its REST routes, and the scripts its FRA page saves
 #   licenses/            the program's licence and every component's
@@ -78,8 +82,12 @@ add_subdirectory(launcher)
 #                        to the desktop's application menu (framework_plan.md, Section 177)
 install(TARGETS launcher RUNTIME DESTINATION .)
 install(TARGETS engine gateway recorder RUNTIME DESTINATION bin)
-if(ENGINE_FFTW)  # the program that measures FFTW's plans, which the launcher runs first (Section 98)
-    install(TARGETS fft_wisdom RUNTIME DESTINATION bin)
+if(TARGET scmfft)  # the FFT layer's library beside the programs (framework_plan.md, Section 178.6)
+    # The DLL (RUNTIME) or the .so (LIBRARY) in bin/; the Windows import library only for a build that asks for it.
+    install(TARGETS scmfft RUNTIME DESTINATION bin LIBRARY DESTINATION bin ARCHIVE DESTINATION lib EXCLUDE_FROM_ALL)
+    if(NOT WIN32)  # the programs find it beside themselves: their run path is their own folder
+        set_target_properties(engine gateway recorder PROPERTIES INSTALL_RPATH "$ORIGIN")
+    endif()
 endif()
 # The pages; Steinberg's ASIO Compatible logo only in a package whose engine offers ASIO drivers, since Steinberg's usage
 # guidelines bind the logo to ASIO-compatible products (framework_plan.md, Section 110.19)
@@ -202,8 +210,8 @@ include(CPack)
 if(SCM_DEBUG_FILES)
     set(scm_debug_name "${scm_package_name}-debug")
     set(scm_debug_programs launcher engine gateway recorder)
-    if(ENGINE_FFTW)
-        list(APPEND scm_debug_programs fft_wisdom)
+    if(TARGET scmfft)
+        list(APPEND scm_debug_programs scmfft)
     endif()
     set(scm_debug_steps
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${scm_debug_name}"

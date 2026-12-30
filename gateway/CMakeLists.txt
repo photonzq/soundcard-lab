@@ -72,6 +72,16 @@ elseif(ANDROID)
 else()
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_posix.cpp")  # objects in /dev/shm (interfaces.md, Section 27.1)
 endif()
+# The package's build with the shared FFT library (SCM_FFT_SHARED, engine/CMakeLists.txt): the gateway links the
+# engine's library, scmfft, instead of compiling fft.cpp, and so takes the engine's FFT library with it
+# (framework_plan.md, Section 178.6). The library is the engine's target, so the gateway's own build cannot have it.
+if(SCM_FFT_SHARED AND NOT TARGET scmfft)
+    message(FATAL_ERROR "SCM_FFT_SHARED: the gateway links the engine's shared FFT library, which the root "
+                        "CMakeLists.txt builds; configure the root folder, or the gateway without SCM_FFT_SHARED.")
+endif()
+if(TARGET scmfft)
+    list(REMOVE_ITEM ENGINE_SHARED "${ENGINE_SRC}/fft.cpp")
+endif()
 
 # Everything but main(), so that the checks link the same code.
 add_library(gateway_lib STATIC ${GATEWAY_SOURCES} ${ENGINE_SHARED})
@@ -89,7 +99,24 @@ option(GATEWAY_PFFFT "Use PFFFT (AArch64 only) for its lengths and pocketfft for
 if((GATEWAY_FFTW AND GATEWAY_MKL) OR (GATEWAY_PFFFT AND (GATEWAY_FFTW OR GATEWAY_MKL)))
     message(FATAL_ERROR "GATEWAY_FFTW, GATEWAY_MKL and GATEWAY_PFFFT: the double-precision transform is one of them")
 endif()
-if(GATEWAY_FFTW)
+if(TARGET scmfft)
+    # one FFT library for both programs: the gateway's options must name the engine's
+    foreach(side ENGINE GATEWAY)
+        set(scm_${side}_fft pocketfft)
+        foreach(lib FFTW MKL PFFFT)
+            if(${side}_${lib})
+                set(scm_${side}_fft ${lib})
+            endif()
+        endforeach()
+    endforeach()
+    if(NOT scm_ENGINE_fft STREQUAL scm_GATEWAY_fft)
+        message(FATAL_ERROR "SCM_FFT_SHARED: the gateway takes the engine's FFT library (${scm_ENGINE_fft}), but its "
+                            "options name ${scm_GATEWAY_fft}: set GATEWAY_FFTW, GATEWAY_MKL and GATEWAY_PFFFT as the "
+                            "engine's.")
+    endif()
+    target_link_libraries(gateway_lib PUBLIC scmfft)
+    message(STATUS "Gateway FFT: the engine's shared library scmfft (${scm_ENGINE_fft})")
+elseif(GATEWAY_FFTW)
     find_package(FFTW3 CONFIG REQUIRED)
     target_compile_definitions(gateway_lib PUBLIC SCM_FFTW)
     target_link_libraries(gateway_lib PUBLIC FFTW3::fftw3)

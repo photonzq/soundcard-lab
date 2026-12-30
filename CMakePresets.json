@@ -21,6 +21,7 @@
         "ZLIB_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib",
         "ENGINE_FFTW": "ON",
         "GATEWAY_FFTW": "ON",
+        "SCM_FFT_SHARED": "ON",
         "FFTW3_ROOT": "$env{USERPROFILE}/soundcard-deps/install/fftw",
         "GATEWAY_ZLIBNG": "ON",
         "zlib-ng_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib-ng"
@@ -45,6 +46,7 @@
         "ZLIB_ROOT": "$env{HOME}/soundcard-deps/install/zlib",
         "ENGINE_FFTW": "ON",
         "GATEWAY_FFTW": "ON",
+        "SCM_FFT_SHARED": "ON",
         "FFTW3_ROOT": "$env{HOME}/soundcard-deps/install/fftw",
         "GATEWAY_ZLIBNG": "ON",
         "zlib-ng_ROOT": "$env{HOME}/soundcard-deps/install/zlib-ng"
