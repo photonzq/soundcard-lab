@@ -47939,6 +47939,18 @@ pass. In one of three runs the main page's low-power spectrogram at a density of
 `capture_check.py`, against its 0.5 %, and by 0.46 % in the other two runs, as on the code before this change: that
 comparison lies close to its limit, and the change touches no part of that page.
 
+### 170.14 The line "no data since" stays where the page draws it, in a picture too
+
+The user asked whether a picture could carry the stale line ("no data since 22:47:40: the gateway is not reachable")
+above the plot's frame rather than over the plot, the page's own drawing left as it is, and to leave it if that needed a
+redraw. It does. Both plot classes draw the line last in a frame onto the plot's own canvas, over a box in the plot
+area's colour that paints over the trace beneath it (`stale()` in `frontend/web/plot.js` and `lockin.js`), and the
+capture copies the canvases as they are (170.3), so the pixels under the box are gone. A picture without the box needs
+the plot drawn once more with the line left out, through each page's own scheduler, while the cursor of a right-click
+in the plot area stays. Keeping the pixels under the box instead would copy them in every frame that draws the line,
+and a plot area that WebGL draws has no such pixels to keep. The user chose to leave it: a picture keeps the line where
+the page draws it.
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,
