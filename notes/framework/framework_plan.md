@@ -47576,6 +47576,18 @@ through it the PNG's text keys, which then hold a Source. HEAD's code was not ru
 causes this is not settled. `capture_png_text_check.js` passes its 27 checks. The manual's Chapter 5 and
 interfaces.md Section 9.15 describe the indicator. Nothing was tried on a weak computer.
 
+**Found in use: a scroll bar in the menu.** The user saw a scroll bar appear in the menu, which looked a little too
+narrow. The menu set no `overflow` of its own and so had the browser's default for a popover, `overflow: auto`, under
+which anything wider or taller than its content box makes it scroll. Read from the code, nothing in it is wider than
+the 246 pixels inside its 260: the buttons' labels are short, the longest being "Save to the data folder", the line
+wraps anywhere and is clipped at 32 pixels, and the bar is 100 % wide, with no margin in the browser's own style for
+it. The bar is the only element 170.12 added, and how the browser lays out an indeterminate bar's moving part was not
+read from its source, so the cause was not pinned down; a run, which the user's rule for bugs seen in use leaves for
+the user to ask for, would show which element overflows. The fix holds whatever the cause: the menu never scrolls
+(`overflow: hidden`, its content being laid out to fit) and is 280 pixels wide, as the report suggests.
+`capture_check.py` now checks that the menu does not scroll; it has not been run since. Status: fixed, not seen in a
+browser.
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,

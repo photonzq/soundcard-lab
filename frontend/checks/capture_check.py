@@ -16,8 +16,8 @@ where WebGL draws with the software renderer when chosen):
   started in the click, framework_plan.md, Section 171.3), Escape closes it, and Shift with the right-click leaves
   the browser's own menu; while an item works (framework_plan.md, Section 170.12), with the browser's PNG encoder
   slowed in the page, the line says so with every item disabled and the menu busy, the progress bar shows in its
-  kept row only after 300 ms and goes with the outcome, the menu's height never changes, and a right-click meanwhile
-  keeps the earlier save's outcome off the new picture's line;
+  kept row only after 300 ms and goes with the outcome, the menu's height never changes and it never scrolls, and a
+  right-click meanwhile keeps the earlier save's outcome off the new picture's line;
 - the text in the picture's PNG (framework_plan.md, Section 170.9): right after IHDR the iTXt chunks Title,
   Creation Time, Description and, with a state on the page, Source, and a tIME, every CRC as zlib computes it,
   the texts as the bar gives them, read by this script and by Pillow; in the downloaded file too; and whether
@@ -415,7 +415,8 @@ BUSY = """(() => { const m = document.querySelector('.capture-menu'), p = m.quer
   return {msg: m.querySelector('.capture-msg').textContent, busy: m.getAttribute('aria-busy') === 'true',
           bar: getComputedStyle(p).visibility === 'visible', row: p.getBoundingClientRect().height,
           disabled: [...m.querySelectorAll('button')].every(b => b.disabled),
-          height: Math.round(m.getBoundingClientRect().height)}; })()"""
+          height: Math.round(m.getBoundingClientRect().height), overflow: getComputedStyle(m).overflowX,
+          over: [m.scrollWidth - m.clientWidth, m.scrollHeight - m.clientHeight]}; })()"""
 SAVE_NOW = "(() => {{ document.querySelector('.capture-menu [data-do=save]').click(); return " + "{busy}" + "; }})()"
 
 
@@ -435,8 +436,10 @@ async def menu_in_progress(cdp):
     await right_click(cdp, x, y)
     m = await menu_state(cdp, lambda m: m and m["open"] and m["enabled"])
     idle = await cdp.js(BUSY)
-    check("  idle: the bar hidden, its row kept, the menu not busy",
-          m and m["open"] and not idle["bar"] and idle["row"] > 0 and not idle["busy"], idle)
+    # "over": how far the content passes the menu's box, in pixels across and down, printed to find what overflows
+    check("  idle: the bar hidden, its row kept, the menu not busy and never scrolling (overflow hidden)",
+          m and m["open"] and not idle["bar"] and idle["row"] > 0 and not idle["busy"] and
+          idle["overflow"] == "hidden", idle)
     await cdp.js(SLOW_PNG.format(delay=1200))
     now = await cdp.js(SAVE_NOW.format(busy=BUSY))
     check("  Save picture, slow encoder: at once the line says so, every item disabled, the menu busy, no bar yet",

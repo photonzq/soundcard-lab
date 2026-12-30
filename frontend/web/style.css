@@ -543,9 +543,12 @@ dialog.floating, .info-pop { border: 1px solid var(--surface-stroke); }
     padding: 6px;
     border: 1px solid var(--surface-stroke);
     box-sizing: border-box;
-    width: 260px;
+    width: 280px;
     font-size: 12px;
     line-height: 16px;
+    /* never a scroll bar: the browser's popover scrolls whatever overflows it (overflow: auto), and the menu's content
+       is laid out to fit, a hairline over included (framework_plan.md, Section 170.12, found in use) */
+    overflow: hidden;
 }
 .capture-menu:popover-open { display: flex; flex-direction: column; gap: 4px; }
 .capture-menu button { text-align: left; }
