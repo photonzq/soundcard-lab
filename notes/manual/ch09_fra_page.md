@@ -5,21 +5,31 @@ at each frequency of a band. It plays a stimulus on the outputs chosen and recor
 or on two inputs when a reference is recorded beside the response. It measures in one of two ways: the stepped sine,
 which plays one frequency at a time and reads each with a demodulator, and the impulse methods, which play a sweep, a
 periodic noise or a maximum-length sequence and divide the response's spectrum by the stimulus's, or record what follows
-an external trigger, which with one input is the impulse response itself. [@sec:freq-response] derives what each part
-computes and [@sec:curve-fit] the curve fit; this chapter is about the page.
+an external trigger, which with one input is the impulse response itself. With two inputs the stepped sine gives three
+estimates of the response at each frequency: $H_1$ and $H_2$, the estimates of dual-channel FFT analysis, and
+$H_\mathrm{r}$, the ratio of the two inputs' amplitudes at the step's frequency, which noise on the response does not
+bias and noise on the reference biases far less than it biases $H_1$ ([@sec:fr-stepped-two]). A device that something
+else excites, such as a shaker on another generator or a structure struck with an impact hammer, is measured without
+playing anything, from two inputs whose reference carries the excitation ([@sec:fra-page-external]): the Stepped sine
+with every Stimulus output unticked averages the two inputs segment by segment until Cancel, and the External trigger
+with more than one hit averages one record per hit, either giving $H_1$, $H_2$ and the coherence at every FFT bin of
+the band. [@sec:freq-response] derives what each part computes and [@sec:curve-fit] the curve fit; this chapter is
+about the page.
 
 The side column on the left holds, from the top, the **Measurement setup** panel, the **Measurements** list, the
 **Limits** panel and the **Impulse gate** panel, the last while Method is Impulse response and an impulse has arrived.
 The plots column on the right holds, under a result bar: **Impulse response**, the newest impulse, while Method is
 Impulse response; **Magnitude** and **Phase**, always; **Group delay** when ticked; the **Loop plot** when chosen;
-**Coherence** for a stepped sine with two inputs; **SNR**; **Stimulus level** for the automatic level; **Distortion**;
-**Room acoustics** and **Speech intelligibility (STI)**, while the newest impulse's measurement is the one picked last;
-and **Time response**. With two inputs the Magnitude, Phase and Group delay plots draw $H_1$ solid, $H_2$ dashed
-and $H_\mathrm{r}$ dotted, which the cursor's readout names. Coherence, SNR, Stimulus
-level, Distortion, Room acoustics, STI and Time response fold to their heading with the minimize button in their corner,
-and stay folded across reloads; the others do not fold. A movable separator lies between the two columns: dragging it
-moves a guide line, a release applies it, the arrow keys move it by 16 pixels, and a double click or Home restores the
-usual width of 320 pixels. In a window 720 pixels wide or narrower, the side column moves above the plots.
+**Coherence** for a stepped sine with two inputs and for a device excited from elsewhere; **SNR**; **Stimulus level**
+for the automatic level; **Distortion**; **Room acoustics** and **Speech intelligibility (STI)**, while the newest
+impulse's measurement is the one picked last; and **Time response**. For a stepped sine with two inputs the Magnitude,
+Phase and Group delay plots draw $H_1$ solid, $H_2$ dashed and $H_\mathrm{r}$ dotted, which the cursor's readout
+names; a device excited from elsewhere has no $H_\mathrm{r}$, which needs the program's own sine to fit the two inputs
+against. Coherence, SNR, Stimulus level, Distortion, Room acoustics, STI and Time response fold to their heading with
+the minimize button in their corner, and stay folded across reloads; the others do not fold. A movable separator lies
+between the two columns: dragging it moves a guide line, a release applies it, the arrow keys move it by 16 pixels,
+and a double click or Home restores the usual width of 320 pixels. In a window 720 pixels wide or narrower, the side
+column moves above the plots.
 
 ![The FRA page after a stepped sine through an RC network wired from output 1 to input 1 of a USB interface at 192 kHz,
 from 100 Hz to 60 kHz with Normalize at 1 kHz, the automatic level and the automatic refinement (#1, picked last), and

@@ -2,10 +2,11 @@
 
 The FRA page ([@sec:fra-page]) measures how a device passes each frequency: the ratio of its output to its input, a
 gain and a phase, at every frequency of a band. This chapter derives what the engine and the gateway compute for it:
-the stepped sine with one input and with two, the dwell of each point, the impulse methods, the harmonic responses of a
-synchronised sweep, the signal-to-noise ratio of each point, the gate and the normalisation at 1 kHz, the group delay,
-the loop's margins and the comparisons, and the automatic refinement and the automatic level. The curve fit of a
-measured response has a chapter of its own ([@sec:curve-fit]).
+the stepped sine with one input and with two, the latter with its three estimates $H_1$, $H_2$ and $H_\mathrm{r}$ and
+the coherence, the dwell of each point, the impulse methods, the averages per FFT bin that measure a device excited
+from elsewhere, the harmonic responses of a synchronised sweep, the signal-to-noise ratio of each point, the gate and
+the normalisation at 1 kHz, the group delay, the loop's margins and the comparisons, and the automatic refinement and
+the automatic level. The curve fit of a measured response has a chapter of its own ([@sec:curve-fit]).
 
 Spectra in this chapter use $e^{-i2\pi ft}$, so that a delay $\tau$ has the phase $-2\pi f\tau$; wrapped phases lie
 within ±180°; levels are in dBFS of the peak, or, where a level is set as RMS, in dB relative to a full-scale sine's
@@ -272,7 +273,10 @@ factor is in Pa/FS and the gain in Pa/V ([@sec:fra-page-setup]).
 With two inputs the stimulus reaches the reference input as well as the device, and the response is the response
 input's component relative to the reference input's. Both are fitted against one oscillator at the step's frequency,
 whose phase does not matter since it cancels in the ratio, and the ratio removes whatever lies outside the device: the
-output's own response, a cable, and the delay between the output and the inputs.
+output's own response, a cable, and the delay between the output and the inputs. The program forms three estimates of
+the ratio from each step's window: $H_1$ and $H_2$, the two estimates of dual-channel FFT analysis, with the
+coherence, and $H_\mathrm{r}$, the ratio of the two inputs' fitted amplitudes ([@eq:fr-ratio]), which noise on the
+response does not bias and noise on the reference biases far less than it biases $H_1$ ([@tbl:fr-ratio]).
 
 The engine cuts each step's window into $M_\gamma = 4$ segments of equal length, leaving any remainder of fewer than
 four frames unused, and fits the Hann-weighted sine of [@eq:fr-sine] in each segment on both inputs, which gives the
@@ -283,7 +287,7 @@ G_{xx} = \sum_{m=1}^{M_\gamma} \lvert X_m\rvert^2 , \qquad G_{yy} = \sum_{m=1}^{
 G_{xy} = \sum_{m=1}^{M_\gamma} \overline{X_m}\, Y_m ,
 $$ {#eq:fr-spectra}
 
-it forms the two estimates of the response and the coherence,
+it forms the first two, $H_1$ and $H_2$, and the coherence,
 
 $$
 \hat H_1 = \frac{G_{xy}}{G_{xx}} , \qquad \hat H_2 = \frac{G_{yy}}{\overline{G_{xy}}} , \qquad
