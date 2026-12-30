@@ -4187,3 +4187,10 @@ script, the numbers computed for the chapters, and their commits.
 | `recorder_instance/instance_run.sh` | On the Linux test computer, builds the Linux package of an export of the prepared commit, unpacks it without installing it, runs the recorder with bad, missing and given instances against no engine and against an engine of instance 2 without audio devices, then compiles the Android programs. Arguments: the work folder, the Android HOME, the build number, the commit. | `<work>/logs` |
 | `recorder_instance/section179_5.md` | The text of plan Section 179.5 as appended. | Historical |
 | `recorder_instance/commit_section179_5.py` | Section 179.5, these rows and the scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## android-port brought even with main (`branch_sync/`)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `branch_sync/merge_android_port.py` | Merged android-port into main (8846c8c1, main the first parent) with git merge-tree's tree, commit-tree and the repository's identity, moved main only from the commit named, gave the shared index and the working files the merged text where they held main's, then fast-forwarded android-port's worktree to the merge. Arguments: main's commit, android-port's commit, the worktree. Run from the repository's root. | Historical |
+| `branch_sync/commit_branch_sync.py` | These rows and the two scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
