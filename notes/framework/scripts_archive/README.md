@@ -4152,3 +4152,14 @@ script, the numbers computed for the chapters, and their commits.
 | `android_runtime/fig_android_runtime.py` | Figure 522, the four cases' libraries as stacked bars, from the sizes written in it. | `figures/framework_android_runtime.png` |
 | `android_runtime/section178_9.md` | The text of plan Section 178.9 as appended. | Historical |
 | `android_runtime/commit_section178_9.py` | Section 178.9, these rows, the scripts and Figure 522 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The Android build's default: the FFT library and the trimmed shared runtime, LLVM's licence in the app (`android_runtime/`, plan Section 178.10)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `android_runtime/android_shared_edits.txt` | The code's edits for the default, each an OLD block of HEAD's text and its NEW: the Android presets, `engine/CMakeLists.txt` and `gateway/CMakeLists.txt` (`SCM_FFT_LIBRARY`), `build_android.sh`, `android/build_apk.sh`, `engine/src/fft.h`, `packaging/web_licenses.cmake`, `licenses/README.txt` and `BUILDING.md`. | Read by `commit_android_shared.py` |
+| `android_runtime/make_llvm_licence.py` | Writes `licenses/LLVM-runtimes-LICENSE.txt`: a header, then the LLVM project's `LICENSE.TXT` of libc++, libc++abi, libunwind and compiler-rt (release 21.1.0) unchanged. Arguments: the folder of the four texts, the repository's root. | `licenses/LLVM-runtimes-LICENSE.txt` |
+| `android_runtime/commit_android_shared.py` | Commit a7b8993e: the edits file applied to HEAD's text, with `android/trim_cxx_runtime.sh` and the licence file added, through a private index. `prepare` commits without moving main, so that the commit can be built first; `finish` moves main. Run from the repository's root. | Historical |
+| `android_runtime/default_run.sh` | On the Linux test computer, builds the APK of an export of the prepared commit (`build_apk.sh --build --debuggable`) in a build root of its own; nothing installed. Arguments: the work folder, the Android HOME, the keystore, the build number, the commit. | `<work>/logs`, the APK |
+| `android_runtime/section178_10.md` | The text of plan Section 178.10 as appended. | Historical |
+| `android_runtime/commit_section178_10.py` | Section 178.10, these rows and the scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |

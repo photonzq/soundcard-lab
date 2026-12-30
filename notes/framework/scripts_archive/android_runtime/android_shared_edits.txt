@@ -1,0 +1,255 @@
+==== FILE engine/CMakePresets.json
+<<<< OLD
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "ENGINE_PFFFT": "ON"
+      }
+>>>> NEW
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "ENGINE_PFFFT": "ON",
+        "ANDROID_STL": "c++_shared",
+        "SCM_FFT_SHARED": "ON"
+      }
+==== END
+==== FILE gateway/CMakePresets.json
+<<<< OLD
+        "GATEWAY_SOURCE_WEB": "OFF",
+        "GATEWAY_PFFFT": "ON"
+>>>> NEW
+        "GATEWAY_SOURCE_WEB": "OFF",
+        "GATEWAY_PFFFT": "ON",
+        "ANDROID_STL": "c++_shared"
+==== END
+==== FILE engine/CMakeLists.txt
+<<<< OLD
+# The FFT layer (src/fft.h, src/fft.cpp) with its double-precision library (below). With SCM_FFT_SHARED, the packages'
+# build (CMakePresets.json), it is a shared library of its own, scmfft (scmfft.dll, libscmfft.so), which the engine,
+# the gateway and the check programs link and the launcher loads to measure FFTW's plans; it exports the functions of
+# fft.h alone, so that FFTW's names and those of its runtime stay inside it, and a library of another FFT built behind
+# the same functions can take its place (framework_plan.md, Sections 178.4 to 178.6). Without it, the default and the
+# checks' build, the layer is part of engine_core, and the gateway compiles it into its own library.
+>>>> NEW
+# The FFT layer (src/fft.h, src/fft.cpp) with its double-precision library (below). With SCM_FFT_SHARED, the packages'
+# build (../CMakePresets.json) and the Android build (the preset android-arm64-release here), it is a shared library of
+# its own, scmfft (scmfft.dll, libscmfft.so), which the engine, the gateway and the check programs link and the
+# launcher loads to measure FFTW's plans; it exports the functions of fft.h alone, so that FFTW's names and those of
+# its runtime stay inside it, and a library of another FFT built behind the same functions can take its place
+# (framework_plan.md, Sections 178.4 to 178.6 and 178.10). Without it, the default and the checks' build, the layer is
+# part of engine_core, and the gateway compiles it into its own library. In the Android build the gateway, a CMake
+# project of its own there, imports the library from this build's folder (gateway/CMakeLists.txt, SCM_FFT_LIBRARY).
+==== END
+==== FILE engine/CMakeLists.txt
+<<<< OLD
+    if(ANDROID)  # the Android build keeps the layer linked in (Section 178.4)
+        message(FATAL_ERROR "SCM_FFT_SHARED: the Android build links the FFT layer into its programs; configure "
+                            "without it")
+    endif()
+    add_library(scmfft SHARED src/fft.cpp)
+>>>> NEW
+    add_library(scmfft SHARED src/fft.cpp)
+==== END
+==== FILE gateway/CMakeLists.txt
+<<<< OLD
+if(SCM_FFT_SHARED AND NOT TARGET scmfft)
+>>>> NEW
+# The Android build makes the engine and the gateway as two CMake projects (build_android.sh), so the gateway takes the
+# engine's FFT library as that build made it: SCM_FFT_LIBRARY names the file, which build_android.sh gives, and the
+# gateway links it as the root build's gateway links the engine's target (framework_plan.md, Section 178.10).
+set(SCM_FFT_LIBRARY "" CACHE FILEPATH "The engine's FFT library, libscmfft.so, as the engine's own build made it")
+if(SCM_FFT_LIBRARY AND NOT TARGET scmfft)
+    add_library(scmfft SHARED IMPORTED)
+    set_target_properties(scmfft PROPERTIES IMPORTED_LOCATION "${SCM_FFT_LIBRARY}"
+                          INTERFACE_INCLUDE_DIRECTORIES "${ENGINE_SRC}" INTERFACE_COMPILE_DEFINITIONS SCM_FFT_SHARED)
+    set(scm_fft_imported ON)
+endif()
+if(SCM_FFT_SHARED AND NOT TARGET scmfft)
+==== END
+==== FILE gateway/CMakeLists.txt
+<<<< OLD
+if(TARGET scmfft)
+    # one FFT library for both programs: the gateway's options must name the engine's
+>>>> NEW
+if(scm_fft_imported)  # the engine's build chose its FFT library; this build's GATEWAY_* options do not apply
+    target_link_libraries(gateway_lib PUBLIC scmfft)
+    message(STATUS "Gateway FFT: the engine's library ${SCM_FFT_LIBRARY}, imported")
+elseif(TARGET scmfft)
+    # one FFT library for both programs: the gateway's options must name the engine's
+==== END
+==== FILE build_android.sh
+<<<< OLD
+# twice: as a program for runs from adb's shell, and as a shared library (libengine.so, libgateway.so, librecorder.so)
+# that the app's services load. android/build_apk.sh packs the libraries into the app's APK, and its --build runs this
+# script first, so that one command builds both (Section 159.45).
+>>>> NEW
+# twice: as a program for runs from adb's shell, and as a shared library (libengine.so, libgateway.so, librecorder.so)
+# that the app's services load. The FFT layer is a shared library of its own, libscmfft.so, which the engine's build
+# makes and the gateway's imports, and the C++ runtime is the shared one, libc++_shared.so (Section 178.10), so that a
+# program run from adb's shell needs libscmfft.so and the NDK's own libc++_shared.so beside it (LD_LIBRARY_PATH).
+# android/build_apk.sh packs the libraries into the app's APK, with the runtime trimmed to what they use, and its
+# --build runs this script first, so that one command builds both (Section 159.45).
+==== END
+==== FILE build_android.sh
+<<<< OLD
+    # shellcheck disable=SC2086  # fresh_arg is one word or none on purpose
+    (cd "$root/$project" && cmake --preset "$preset" -B "$dir" $fresh_arg) || fail "configuring $project failed; the lines above say why."
+>>>> NEW
+    extra=""  # the gateway imports the engine's FFT library, built first (gateway/CMakeLists.txt, SCM_FFT_LIBRARY)
+    [ "$project" = gateway ] && extra="-DSCM_FFT_LIBRARY=$(build_dir engine)/libscmfft.so"
+    # shellcheck disable=SC2086  # fresh_arg and extra are one word or none on purpose
+    (cd "$root/$project" && cmake --preset "$preset" -B "$dir" $fresh_arg $extra) || fail "configuring $project failed; the lines above say why."
+==== END
+==== FILE build_android.sh
+<<<< OLD
+# Every library named should be one of the NDK's stable system libraries (libc, libm, libdl, liblog, libandroid,
+# libaaudio, libz and the like), which every phone from Android 9 on has; the C++ library is linked in (c++_static).
+>>>> NEW
+# Every library named should be one of the NDK's stable system libraries (libc, libm, libdl, liblog, libandroid,
+# libaaudio, libz and the like), which every phone from Android 9 on has, or one of the two that the APK carries:
+# libscmfft.so, the FFT layer, and libc++_shared.so, the C++ runtime (Section 178.10).
+==== END
+==== FILE build_android.sh
+<<<< OLD
+for f in "$(build_dir engine)/engine" "$(build_dir engine)/libengine.so" "$(build_dir gateway)/gateway" \
+         "$(build_dir gateway)/libgateway.so" "$(build_dir gateway)/recorder" "$(build_dir gateway)/librecorder.so"; do
+>>>> NEW
+for f in "$(build_dir engine)/engine" "$(build_dir engine)/libengine.so" "$(build_dir engine)/libscmfft.so" \
+         "$(build_dir gateway)/gateway" "$(build_dir gateway)/libgateway.so" "$(build_dir gateway)/recorder" \
+         "$(build_dir gateway)/librecorder.so"; do
+==== END
+==== FILE android/build_apk.sh
+<<<< OLD
+# the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
+>>>> NEW
+# the JNI bridge with the NDK's clang, the programs' libraries and the FFT library that build_android.sh built, the C++
+# runtime they share trimmed to what they use (trim_cxx_runtime.sh; Section 178.10), zipalign, and apksigner.
+==== END
+==== FILE android/build_apk.sh
+<<<< OLD
+need "$engine_build/libengine.so" "the engine's library (run build_android.sh first, or this script with --build)"
+>>>> NEW
+need "$engine_build/libengine.so" "the engine's library (run build_android.sh first, or this script with --build)"
+need "$engine_build/libscmfft.so" "the FFT library (run build_android.sh first, or this script with --build)"
+==== END
+==== FILE android/build_apk.sh
+<<<< OLD
+# libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,
+# which phones with 16 KiB memory pages need; gateway/src for app_recorder.h, the messages it shares with the gateway.
+"$clang" -std=c++17 -O2 -fPIC -shared -Wall -Wextra -static-libstdc++ -Wl,--no-undefined \
+>>>> NEW
+# the shared C++ runtime, libc++_shared.so, as the programs' libraries have it; pages of 16 KiB, which phones with
+# 16 KiB memory pages need; gateway/src for app_recorder.h, the messages it shares with the gateway.
+"$clang" -std=c++17 -O2 -fPIC -shared -Wall -Wextra -Wl,--no-undefined \
+==== END
+==== FILE android/build_apk.sh
+<<<< OLD
+cp "$engine_build/libengine.so" "$gateway_build/libgateway.so" "$gateway_build/librecorder.so" \
+    "$work/stage/lib/arm64-v8a/"
+>>>> NEW
+cp "$engine_build/libengine.so" "$engine_build/libscmfft.so" "$gateway_build/libgateway.so" \
+    "$gateway_build/librecorder.so" "$work/stage/lib/arm64-v8a/"
+# The C++ runtime the libraries share, linked from the NDK's own with only what they use, and the check that every
+# library finds every symbol it needs (trim_cxx_runtime.sh; Sections 178.9 and 178.10)
+sh "$here/trim_cxx_runtime.sh" "$clang" "$ndk" "$work/stage/lib/arm64-v8a" "$min_sdk" ||
+    fail "the app's C++ runtime could not be made, or leaves a library's symbol undefined (the lines above say which)"
+==== END
+==== FILE android/build_apk.sh
+<<<< OLD
+# for the app: its parts, its runtime and the licence that applies without FFTW (Section 159.47).
+>>>> NEW
+# for the app: its parts, its runtime and the licence that applies without FFTW (Section 159.47), with the licence of
+# LLVM's runtime libraries: libc++_shared.so, and the unwinder and builtins that the NDK's compiler links into every
+# library (licenses/LLVM-runtimes-LICENSE.txt, Section 178.10).
+==== END
+==== FILE engine/src/fft.h
+<<<< OLD
+// The layer as a library of its own (framework_plan.md, Sections 178.4 to 178.6): in a build with SCM_FFT_SHARED, the
+// packages' build, this layer and its double-precision library are one shared library, scmfft.dll on Windows and
+// libscmfft.so on Linux, in bin/ beside the programs, which export the functions below and keep the library's own
+>>>> NEW
+// The layer as a library of its own (framework_plan.md, Sections 178.4 to 178.6 and 178.10): in a build with
+// SCM_FFT_SHARED, the packages' build and the Android build, this layer and its double-precision library are one
+// shared library, scmfft.dll on Windows and libscmfft.so on Linux and Android, beside the programs (in bin/ in a
+// package, among the APK's libraries on Android), which export the functions below and keep the library's own
+==== END
+==== FILE packaging/web_licenses.cmake
+<<<< OLD
+                set(block "The Android app's libraries are linked with LLVM's libc++ (the NDK's c++_static), statically, under the\nApache License 2.0 with LLVM Exceptions<scm-semicolon> the C library and the other system libraries they use (AAudio, zlib and the\nlike) are the phone's own and do not come with the app.")
+>>>> NEW
+                set(block "The Android app carries LLVM's C++ runtime, libc++ with libc++abi, as libc++_shared.so, which its libraries\nshare. The app's build links it from the NDK's static libraries, unmodified, and keeps only the parts that the\nlibraries use. Its licence is the Apache License 2.0 with LLVM Exceptions (LLVM-runtimes-LICENSE.txt). The C library\nand the other system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come with the\napp.")
+==== END
+==== FILE packaging/web_licenses.cmake
+<<<< OLD
+        # the QR Code generator, which the app alone carries, after the last entry of the list of components
+        string(REPLACE "maps of the spectrogram and of the persistence pictures.\n"
+                       "maps of the spectrogram and of the persistence pictures.\nQR-Code-generator-LICENSE.txt\n                        Project Nayuki's QR Code generator 1.8.0 (MIT licence): the QR code of the pages' address\n                        in the app.\n"
+                       text "${text}")
+>>>> NEW
+        # the QR Code generator and LLVM's runtime libraries, which the app alone carries, after the last entry of the
+        # list of components (framework_plan.md, Section 178.10, for the second)
+        set(llvm "LLVM-runtimes-LICENSE.txt\n\
+${indent}LLVM's libc++ and libc++abi (Apache License 2.0 with LLVM Exceptions, their older parts also\n\
+${indent}under the University of Illinois/NCSA or the MIT licence): libc++_shared.so, the C++ runtime\n\
+${indent}that the app's libraries share. The same licences cover LLVM's libunwind and compiler-rt's\n\
+${indent}builtins, which the NDK's compiler links into each of the app's libraries.\n")
+        string(REPLACE "maps of the spectrogram and of the persistence pictures.\n"
+                       "maps of the spectrogram and of the persistence pictures.\nQR-Code-generator-LICENSE.txt\n                        Project Nayuki's QR Code generator 1.8.0 (MIT licence): the QR code of the pages' address\n                        in the app.\n${llvm}"
+                       text "${text}")
+==== END
+==== FILE packaging/web_licenses.cmake
+<<<< OLD
+    if(for_android)  # the app's own Java code carries the QR Code generator (android/third_party/qrcodegen)
+        list(APPEND pairs "${src}/android/third_party/qrcodegen/LICENSE.txt|QR-Code-generator-LICENSE.txt")
+    endif()
+>>>> NEW
+    # The Android app's own: the QR Code generator, which its Java code carries (android/third_party/qrcodegen), and
+    # LLVM's runtime libraries, libc++_shared.so among the app's libraries (framework_plan.md, Section 178.10)
+    if(for_android)
+        list(APPEND pairs "${src}/android/third_party/qrcodegen/LICENSE.txt|QR-Code-generator-LICENSE.txt"
+                          "${src}/licenses/LLVM-runtimes-LICENSE.txt|LLVM-runtimes-LICENSE.txt")
+    endif()
+==== END
+==== FILE licenses/README.txt
+<<<< OLD
+runtime under the GCC Runtime Library Exception; the Android app's libraries with LLVM's libc++ (the NDK's
+c++_static), statically, under the Apache License 2.0 with LLVM Exceptions. On Android the C library and the other
+system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come with the app.
+>>>> NEW
+runtime under the GCC Runtime Library Exception. The Android app carries LLVM's C++ runtime as libc++_shared.so, under
+the Apache License 2.0 with LLVM Exceptions, whose text comes with the app (LLVM-runtimes-LICENSE.txt). On Android the
+C library and the other system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come
+with the app.
+==== END
+==== FILE BUILDING.md
+<<<< OLD
+`librecorder.so`) that the app's services load (`notes/framework/framework_plan.md`, Section 159). The build runs on a
+>>>> NEW
+`librecorder.so`) that the app's services load (`notes/framework/framework_plan.md`, Section 159). The FFT layer is a
+library of its own, `libscmfft.so`, and the C++ runtime is the shared one, `libc++_shared.so`, which the APK carries
+trimmed to what the libraries use, with LLVM's licence among the app's licences (Section 178.10). The build runs on a
+==== END
+==== FILE BUILDING.md
+<<<< OLD
+which `adb push` fills and `adb shell -n "cd /data/local/tmp/scm && ./<program> ..."` runs from; `-n` keeps adb from
+reading a script's standard input. Every command names only the app's own package, its processes and that folder.
+>>>> NEW
+which `adb push` fills, together with the two shared libraries that the programs load: `libscmfft.so` from the
+engine's build folder, and the NDK's own `libc++_shared.so`, whole
+(`toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/` in the NDK), since the APK's is
+trimmed to what the app's libraries use (Section 178.10). From there
+`adb shell -n "cd /data/local/tmp/scm && LD_LIBRARY_PATH=. ./<program> ..."` runs a program; `-n` keeps adb from
+reading a script's standard input. Every command names only the app's own package, its processes and that folder.
+==== END
+==== FILE BUILDING.md
+<<<< OLD
+   libraries that each output needs from the phone, which should all be the phone's own system libraries, the number
+>>>> NEW
+   libraries that each output needs from the phone, which should all be the phone's own system libraries or the two
+   that the APK carries (`libscmfft.so`, `libc++_shared.so`), the number
+==== END
+==== FILE BUILDING.md
+<<<< OLD
+   the JNI bridge with the NDK's clang, adds the three libraries of step 2, strips them, and aligns and signs the APK.
+>>>> NEW
+   the JNI bridge with the NDK's clang, adds the libraries of step 2 (the three programs' and the FFT library), links
+   the C++ runtime they share from the NDK's own with only what they use (`android/trim_cxx_runtime.sh`), checks that
+   every library finds every symbol it needs, strips them, and aligns and signs the APK.
+==== END
