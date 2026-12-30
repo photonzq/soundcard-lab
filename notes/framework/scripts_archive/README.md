@@ -4134,3 +4134,15 @@ script, the numbers computed for the chapters, and their commits.
 | `stdio_streams/section178_8.md` | The text of plan Section 178.8 as appended. | Historical |
 | `stdio_streams/commit_section178_8.py` | Section 178.8, these rows, the scripts and Figure 521 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `stdio_streams/merge_178_8.py` | Plan 178.8 and `section178_8.md` told that the stdio change is merged (dd7f94ac). Argument: the repository root. | Historical |
+
+## The Android libraries: the FFT library, a trimmed shared runtime, the static runtime hidden (`android_runtime/`, plan Section 178.9)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `android_runtime/trial_patch.py` | Patches an export of the sources for the trial: on Android the FFT layer as `libscmfft.so` (the gateway importing it from the engine's build) and the NDK's shared runtime with `trim_cxx_runtime.sh` in `build_apk.sh`; mode `hidden-static` keeps the static runtime and hides it by `--exclude-libs` with `libscmfft.so`; mode `hidden-only` hides it and changes nothing else. Arguments: the export's root, the mode. | The patched export |
+| `android_runtime/trim_cxx_runtime.sh` | Links a `libc++_shared.so` of the app's own from the NDK's static archives with only the symbols the app's libraries take, exported by a version script, then checks that every library's undefined symbols are defined by a library it names. Arguments: the NDK's clang++, the NDK folder, the libraries' folder, the API level. | The trimmed runtime among the libraries |
+| `android_runtime/trial_run.sh` | On the Linux test computer, patches an export and builds the trial APK (`build_apk.sh --build --debuggable`) in a build root of its own; nothing installed. Arguments: the work folder, the Android HOME, the keystore, the build number, the commit, the mode. | `<work>/logs`, the APK |
+| `android_runtime/trial_sizes.sh` | For APK build folders, each library as packed, stripped of everything and compressed, and the APK's size. Arguments: the NDK folder, then a label and an app-build folder per case. | Printed; Table 410 |
+| `android_runtime/fig_android_runtime.py` | Figure 522, the four cases' libraries as stacked bars, from the sizes written in it. | `figures/framework_android_runtime.png` |
+| `android_runtime/section178_9.md` | The text of plan Section 178.9 as appended. | Historical |
+| `android_runtime/commit_section178_9.py` | Section 178.9, these rows, the scripts and Figure 522 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
