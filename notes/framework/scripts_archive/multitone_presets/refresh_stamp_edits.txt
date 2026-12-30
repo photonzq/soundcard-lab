@@ -1,0 +1,43 @@
+<<<< OLD 1
+# runnable-build rule asks after code lands: a git archive export of the commit on C:, build_package_windows.cmd run in
+# it at BelowNormal priority with GIT_DIR the repository's .git, GIT_WORK_TREE the export and GIT_INDEX_FILE a private
+# index filled by read-tree (so that describe reads the clean hash and the shared index is never touched), then the zip
+# unpacked in place of the old folder when no program runs from it, and the zip and the build log kept beside it.
+>>>> NEW 1
+# runnable-build rule asks after code lands: a git archive export of the commit on C:, build_package_windows.cmd run in
+# it at BelowNormal priority with the commit's build number and hash given as SCM_BUILD_NUMBER and SCM_COMMIT, which
+# packaging/scm_version.cmake takes before it asks git, so that the package names the commit built even when that
+# commit is not main's head or main moves meanwhile (GIT_DIR the repository's .git, GIT_WORK_TREE the export and
+# GIT_INDEX_FILE a private index filled by read-tree stay, so that git, where asked, answers in the export and the
+# shared index is never touched), then the zip of that name, not merely the newest of the shared build folder, which
+# may be another build's, unpacked in place of the old folder when no program runs from it, and the zip and the build
+# log kept beside it.
+<<<< OLD 2
+$short = (git -C $Repo rev-parse --short=8 $Commit).Trim()
+>>>> NEW 2
+$short = (git -C $Repo rev-parse --short=8 $Commit).Trim()
+$number = (git -C $Repo rev-list --count $Commit).Trim()  # the build number: the commits of its history
+<<<< OLD 3
+$env:GIT_WORK_TREE = $export
+>>>> NEW 3
+$env:GIT_WORK_TREE = $export
+$env:SCM_BUILD_NUMBER = $number
+$env:SCM_COMMIT = $short
+<<<< OLD 4
+Remove-Item Env:GIT_DIR, Env:GIT_WORK_TREE, Env:GIT_INDEX_FILE
+>>>> NEW 4
+Remove-Item Env:GIT_DIR, Env:GIT_WORK_TREE, Env:GIT_INDEX_FILE, Env:SCM_BUILD_NUMBER, Env:SCM_COMMIT
+<<<< OLD 5
+$zip = Get-ChildItem (Join-Path $env:USERPROFILE "soundcard-package-build\windows") -Filter "soundcardlab-*-windows-x64.zip" |
+    Sort-Object LastWriteTime | Select-Object -Last 1
+>>>> NEW 5
+$name = "soundcardlab-$number-$short-windows-x64.zip"  # the version as scm_version.cmake writes it, + as -
+$zip = Get-Item (Join-Path $env:USERPROFILE "soundcard-package-build\windows\$name") -ErrorAction SilentlyContinue
+if (-not $zip) { throw "the build wrote no $name (another build in the same folder at once?); see $log" }
+<<<< ROW_OLD
+`packaging\build_package_windows.cmd` at BelowNormal priority with `GIT_DIR`, `GIT_WORK_TREE` and a private `GIT_INDEX_FILE` (so the version reads the clean hash), the zip unpacked in place of the old folder when no program runs from it.
+>>>> ROW_NEW
+`packaging\build_package_windows.cmd` at BelowNormal priority with the commit's build number and hash given as `SCM_BUILD_NUMBER` and `SCM_COMMIT` (so that the package names the commit built, even when main moves meanwhile; `GIT_DIR`, `GIT_WORK_TREE` and a private `GIT_INDEX_FILE` stay), the zip of that name, not the shared folder's newest, unpacked in place of the old folder when no program runs from it.
+==== ROW_ME
+| `multitone_presets/commit_refresh_stamp.py` | `refresh_package_windows.ps1` given the version of the commit it builds and unpacking the zip of that name, and its row, committed through a private index from HEAD's text. Arguments: `show`, `prepare`, `finish`. Run from the repository's root. | Historical |
+==== END

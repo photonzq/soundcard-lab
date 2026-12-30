@@ -1,12 +1,17 @@
 # Refreshes the Windows package in %USERPROFILE%\soundcard-build\soundcardlab from a commit of main, as the keep-a-
 # runnable-build rule asks after code lands: a git archive export of the commit on C:, build_package_windows.cmd run in
-# it at BelowNormal priority with GIT_DIR the repository's .git, GIT_WORK_TREE the export and GIT_INDEX_FILE a private
-# index filled by read-tree (so that describe reads the clean hash and the shared index is never touched), then the zip
-# unpacked in place of the old folder when no program runs from it, and the zip and the build log kept beside it.
+# it at BelowNormal priority with the commit's build number and hash given as SCM_BUILD_NUMBER and SCM_COMMIT, which
+# packaging/scm_version.cmake takes before it asks git, so that the package names the commit built even when that
+# commit is not main's head or main moves meanwhile (GIT_DIR the repository's .git, GIT_WORK_TREE the export and
+# GIT_INDEX_FILE a private index filled by read-tree stay, so that git, where asked, answers in the export and the
+# shared index is never touched), then the zip of that name, not merely the newest of the shared build folder, which
+# may be another build's, unpacked in place of the old folder when no program runs from it, and the zip and the build
+# log kept beside it.
 # Usage: refresh_package_windows.ps1 -Repo <repository root> -Commit <hash>
 param([Parameter(Mandatory)] [string] $Repo, [Parameter(Mandatory)] [string] $Commit)
 $ErrorActionPreference = "Stop"
 $short = (git -C $Repo rev-parse --short=8 $Commit).Trim()
+$number = (git -C $Repo rev-list --count $Commit).Trim()  # the build number: the commits of its history
 $dest = Join-Path $env:USERPROFILE "soundcard-build"
 $export = Join-Path $env:USERPROFILE "soundcard-export-$short"
 $index = Join-Path $env:TEMP "soundcard-index-$short"
@@ -19,17 +24,20 @@ $env:GIT_INDEX_FILE = $index
 git -C $Repo read-tree $Commit
 $env:GIT_DIR = Join-Path $Repo ".git"
 $env:GIT_WORK_TREE = $export
+$env:SCM_BUILD_NUMBER = $number
+$env:SCM_COMMIT = $short
 $log = Join-Path $dest "package-build-log-$short.txt"
 # cmd /s /c drops the outer pair of quotes and keeps the inner ones, so both paths may hold spaces
 $line = "/s /c `"`"$export\packaging\build_package_windows.cmd`" > `"$log`" 2>&1`""
 $p = Start-Process -FilePath "cmd.exe" -ArgumentList $line -WorkingDirectory $export -PassThru -WindowStyle Hidden
 $p.PriorityClass = "BelowNormal"
 $p.WaitForExit()
-Remove-Item Env:GIT_DIR, Env:GIT_WORK_TREE, Env:GIT_INDEX_FILE
+Remove-Item Env:GIT_DIR, Env:GIT_WORK_TREE, Env:GIT_INDEX_FILE, Env:SCM_BUILD_NUMBER, Env:SCM_COMMIT
 Remove-Item -Force $index -ErrorAction SilentlyContinue
 if ($p.ExitCode -ne 0) { throw "the package build failed (exit $($p.ExitCode)); see $log" }
-$zip = Get-ChildItem (Join-Path $env:USERPROFILE "soundcard-package-build\windows") -Filter "soundcardlab-*-windows-x64.zip" |
-    Sort-Object LastWriteTime | Select-Object -Last 1
+$name = "soundcardlab-$number-$short-windows-x64.zip"  # the version as scm_version.cmake writes it, + as -
+$zip = Get-Item (Join-Path $env:USERPROFILE "soundcard-package-build\windows\$name") -ErrorAction SilentlyContinue
+if (-not $zip) { throw "the build wrote no $name (another build in the same folder at once?); see $log" }
 $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like (Join-Path $dest "soundcardlab\*") }
 if ($running) { throw "a program runs from $dest\soundcardlab: the new zip stays at $($zip.FullName)" }
 $target = Join-Path $dest "soundcardlab"
