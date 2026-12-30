@@ -248,13 +248,14 @@ row of `sec:main-page-rest`.
     for the tone to reach the input before the average restarts, its deadline and its handling of a `404`, the views
     of the other pages, the gateway's reading of the results from a program's first request, the `run` message's
     `running`, the header's note (not for `views` and `display`), and the CSV route's `?axis=linear`.
-- **A tone message whose frequency is not a number, for the user to decide.** `gen_tone_message` (`generator.cpp`)
-  keeps a `freq_hz` that is not a number as the requested frequency, NaN, answers "frequency or level is not a number",
-  and returns before it sends anything; every later `tone` message without a valid `freq_hz`, `{"type": "tone", "on":
-  false}` included, then gets the same answer and does nothing, so that the tone cannot be stopped by that message
-  until a valid frequency is sent. A program that sends `"1.5k"` reaches this, and so does a page's empty frequency
-  field, which arrives as `null`. The section quotes the answer and does not describe the lasting effect, which is the
-  program's to fix.
+- **Fixed: a tone message whose frequency is not a number.** `gen_tone_message` (`generator.cpp`) kept a `freq_hz`
+  that was not a number as the requested frequency, NaN, answered "frequency or level is not a number" and returned
+  before it sent anything; every later `tone` message without a valid `freq_hz`, `{"type": "tone", "on": false}`
+  included, then got the same answer and did nothing, so that the tone could not be stopped by that message until a
+  valid frequency came. A program that sent `"1.5k"` reached this, and so did a page's empty frequency field, which
+  arrives as `null`; tones 2 to 4 did the same. As the user asked, both handlers now refuse the whole message before
+  they take anything (P174.4; I8's `tone` row), and the generator check's reference holds the cases, so that the
+  section's quoted answer is now the whole effect.
 - **Labels whose meaning is in doubt.** The source field "Starting phase (degrees)" is named without explaining it,
   since I8.6 defines a wave's phase at the output stream's frame 0. The source line "By the engine" is described as
   naming whose results the figures are read from, since the gateway computes the figures (I18, P104.4).

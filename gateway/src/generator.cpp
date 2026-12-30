@@ -723,10 +723,22 @@ void gen_tone_message(const Msg* m) {
         return;
     }
     std::string kind = kind_of(m);
-    if (mhas(m, "freq_hz")) t.requested_freq_hz = mnum(m, "freq_hz", NAN);  // an empty field arrives as null
+    // A frequency or a level that is not a number (a page's empty field arrives as null, a program's "1.5k" as text)
+    // refuses the whole message before anything is taken, so that the tone keeps the settings it had and a later
+    // message without those fields, {on: false} among them, still acts on them (framework_plan.md, Section 174.4); a
+    // channel mask that is not a whole number likewise takes nothing.
+    const double freq = mhas(m, "freq_hz") ? mnum(m, "freq_hz", NAN) : t.requested_freq_hz;
+    const double dbfs = mhas(m, "dbfs") ? mnum(m, "dbfs", NAN) : t.dbfs;
+    if (!(std::isfinite(freq) && std::isfinite(dbfs))) {
+        t.message = "frequency or level is not a number";
+        return;
+    }
+    int64_t channels = t.channels;
+    if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &channels)) return;
+    t.requested_freq_hz = freq;
+    t.dbfs = dbfs;
+    t.channels = channels;
     if (mhas(m, "lock_fft_bin")) t.lock_fft_bin = mbool(m, "lock_fft_bin", false);
-    if (mhas(m, "dbfs")) t.dbfs = mnum(m, "dbfs", NAN);
-    if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &t.channels)) return;
     const bool step = mbool(m, "continuous", false);  // a knob's step: no phase taken from it (Section 154)
     if (mhas(m, "phase_deg") && !step)
         t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);  // absent: kept (Section 8.6)
@@ -734,10 +746,6 @@ void gen_tone_message(const Msg* m) {
     bool on = mbool(m, "on", t.on);
     if (!G->engine) {
         t.message = "no engine";
-        return;
-    }
-    if (!(std::isfinite(t.freq_hz) && std::isfinite(t.dbfs))) {
-        t.message = "frequency or level is not a number";
         return;
     }
     tone_send(t, 0, on, "tone 1", step);
@@ -748,19 +756,25 @@ void gen_extra_tone_message(const Msg* m) {
     if (k < 1 || k > 3) return;
     GenTone& t = g_tones[k - 1];
     std::string kind = kind_of(m);
-    if (mhas(m, "freq_hz")) t.freq_hz = mnum(m, "freq_hz", NAN);
-    if (mhas(m, "dbfs")) t.dbfs = mnum(m, "dbfs", NAN);
-    if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &t.channels)) return;
+    // as for tone 1: a frequency or a level that is not a number refuses the message before anything is taken
+    const double freq = mhas(m, "freq_hz") ? mnum(m, "freq_hz", NAN) : t.freq_hz;
+    const double dbfs = mhas(m, "dbfs") ? mnum(m, "dbfs", NAN) : t.dbfs;
+    if (!(std::isfinite(freq) && std::isfinite(dbfs))) {
+        t.message = "frequency or level is not a number";
+        G->state_dirty = true;
+        return;
+    }
+    int64_t channels = t.channels;
+    if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &channels)) return;
+    t.freq_hz = freq;
+    t.dbfs = dbfs;
+    t.channels = channels;
     const bool step = mbool(m, "continuous", false);  // a knob's step: no phase taken from it (Section 154)
     if (mhas(m, "phase_deg") && !step) t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);
     bool on = mbool(m, "on", t.on);
     G->state_dirty = true;
     if (!G->engine) {
         t.message = "no engine";
-        return;
-    }
-    if (!(std::isfinite(t.freq_hz) && std::isfinite(t.dbfs))) {
-        t.message = "frequency or level is not a number";
         return;
     }
     tone_send(t, static_cast<uint32_t>(k), on, "tone " + std::to_string(k + 1), step);

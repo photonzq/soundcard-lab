@@ -48403,6 +48403,15 @@ reads a prefix. The gateway's readers of a message's numbers, `vnum` (`gateway/s
 Section 39.2) or a WebSocket of its own, sends 1500 and converts any prefix itself. Both interfaces.md, Section 9.17
 and Section 39.2 say so.
 
+The tone did change something until the review of the manual's REST sections found it: the gateway kept a `freq_hz` or
+`dbfs` that was not a number as NaN before it answered, so that every later tone message without that field,
+`{"type": "tone", "on": false}` among them, was refused too, and the tone could not be stopped by it until a valid
+frequency came; a page's empty frequency field, which arrives as `null`, led there as well. As the user asked, tone 1
+and tones 2 to 4 now refuse the whole message before they take anything, the channel mask included
+(`gen_tone_message` and `gen_extra_tone_message` in `gateway/src/generator.cpp`), and the generator check's reference
+(`gateway/checks/data/gen_messages.json`) holds the cases: a level of `null` refused with tone 1's level kept, then
+an off without a level; and for tone 3 a frequency of `null` refused, then played without a frequency.
+
 ### 174.5 Checks
 
 `frontend/checks/si_prefix_render_check.py` runs the pages in a headless Edge against a stand-in gateway, with no
