@@ -4024,3 +4024,11 @@ script, the numbers computed for the chapters, and their commits.
 | `app_icons/commit_app_icons.py` | These, committed through a temporary index on top of main. | Historical |
 | `app_icons/finish_app_icons.py` | The rest of `commit_app_icons.py --update` after its first run stopped in the write-back (main moved already): the shared working files written, the index reset, the blobs compared. | Historical |
 | `app_icons/commit_finish.py` | `commit_app_icons.py` with the write-back fixed and `finish_app_icons.py`, committed through a temporary index. | Historical |
+
+## The fifth run on the Linux test computer and its fixes (`e2e_fifth_run/`, plan Section 37.5)
+
+| Script | What it does | Output |
+|---|---|---|
+| `e2e_fifth_run/commit_paths.py` | One fix of the fifth run committed through a temporary index on top of main: the files named whole from the working tree, each only if HEAD's blob is still the one the fix was made on. Arguments: the message file, then `PATH=BASE_BLOB` pairs, `--update` to move main. | Historical |
+| `e2e_fifth_run/webgl_off_run.py` | Runs one of the render checks with WebGL turned off in its browser (`--disable-3d-apis`), to see the parts that need WebGL2 skipped with their reason on a computer whose browser has it. Arguments: the repository root, the check's name, its own arguments. | The check's output |
+| `e2e_fifth_run/edit_fifth_run_note.py` | The fifth run in Section 37.5 and these rows. Argument: the repository root. | Historical |
