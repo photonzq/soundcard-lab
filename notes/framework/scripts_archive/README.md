@@ -4121,6 +4121,7 @@ script, the numbers computed for the chapters, and their commits.
 | `release_minify/commit_minify_code.py` | The code of Section 43.6 (`packaging/minify_web.cmake`, the top `CMakeLists.txt`, the package scripts, `android/build_apk.sh`) committed through a private index, each changed file checked to replace no line but this work's. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `release_minify/section43_6.md` | The text of plan Section 43.6 as inserted. | Historical |
 | `release_minify/commit_section43_6.py` | Section 43.6, the changes to Section 43's opening, 43.4 and Table 84, BUILDING.md's paragraph and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `release_minify/commit_minify_fix.py` | The fix of `minify_web.cmake`'s script mode (the cache's variable renamed from `CACHE`, which `set()` read as its own keyword, to `ESBUILD_CACHE`, here and in `android/build_apk.sh`) committed through a private index. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 
 ## The gateway's streams written with stdio (`stdio_streams/`, plan Section 178.8)
 
