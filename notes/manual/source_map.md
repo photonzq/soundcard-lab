@@ -183,7 +183,7 @@ number that the same equation, figure or table has in the design log, or a dash 
 
 | Manual section | Design log | Interface note | Code and bubbles |
 |---|---|---|---|
-| `sec:main-page`, the page and where its settings live | P63.7, P86.14 | I8 | `frontend/web/index.html`, `app.js` (`showState`, `VIEW_IDS`, `sendView`, `followView`), `header.js`, `gateway/src/main_page.cpp`, `gateway/src/processing.cpp` (`scope_init`, `spectrogram_init`), `gateway/src/measure.h` |
+| `sec:main-page`, the page and where its settings live | P63.7, P86.14, P174 (typing numbers) | I8 | `frontend/web/index.html`, `app.js` (`showState`, `VIEW_IDS`, `sendView`, `followView`), `header.js`, `gateway/src/main_page.cpp`, `gateway/src/processing.cpp` (`scope_init`, `spectrogram_init`), `gateway/src/measure.h` |
 | `sec:main-page-plots`, the plots and what they share | P170.6, P170.7 | I9.8, I9.15 | `plot.js` (`zoomButtons`), `app.js` (`setOpen`, `writeReadout`, `staleReason`), `capture.js` |
 | `sec:main-page-display`, the Display panel | P68 | — | `plot.js` (`channelTicks`, `freqAxisOf`, `fitFreqLists`), `units.js` (`SYSTEMS`), `save.js`; bubbles `#f-range-about`, `#units-about` |
 | `sec:main-page-scope`, the scope | P52.1 to P52.4, P81, P155.10, P155.11 | I9.13, I11.1, I11.4, I24 | `app.js` (`triggerFields`, `scopeLevelMarks`, `showScopeAverage`, `persistCount`, `scopeCursor`); bubbles `#sdraw-help`, `#savg-help`, `#persist-help` |
@@ -193,9 +193,12 @@ number that the same equation, figure or table has in the design log, or a dash 
 | `sec:main-page-sources`, the tone generator and the signal sources | P123, P124 | I8.1, I8.6, I8.8, I9.11 | `app.js` (`sendTone`, `setOutputs`, `kindFields`, `pulseFields`, `startSource`, `sourceText`), `plot.js` (`sourceLevelLabel`, `mtTones`), `index.html` (the sources' `data-kind`); bubbles `#knob-about`, `#src-level-help` |
 | `sec:main-page-io`, the Engine, Events, Input and Output panels | P78 | I8.12 | `app.js` (`streamText`, `showProcessing`, `showInputLevels`, `showInputClips`, `volumeText`), `index.html` (the dialog "Gain and microphone"); bubbles `#engine-about`, `#filt-about`, `#zero-runs-about`, `#out-volume-about`, `#ic-kinds` |
 | `sec:main-page-procedures`, measurements step by step | P21, P52, P60, P81.4, P85.6, P101.4, P123.5, P156.7, P172.1 | I14.1, I18, I18.1 | — |
+| `sec:main-page-rest`, the main page from a program, over the REST routes | P50.3, P50.9, P50.12, P50.13, P174 | I8, I9.17, I11, I14, I18, I24.5, I39 | `gateway/src/remote.cpp` (the routes), `server.cpp` (the program's page, its views and the names it keeps), `gw_core.cpp` (`views`), `main_page.cpp` (`scope_message`, `spectrum_message`, `spectrogram_message`, `measure_message`, `persist_message`, `readout_of`), `generator.cpp` (`gen_tone_message`, `gen_source_message`, `gen_outputs_mask`), `measure.cpp`, `files.cpp` (the CSV routes); `frontend/examples/rest_example.py`, `rest_persist_example.py` |
 | `sec:main-page-pitfalls`, what spoils a measurement | P51.2, P52.2 (Eq. 214), P63.1, P101.4 (Eq. 406), P155.2, P155.9, P156.7, P162.3, P172.1, P172.5 | I14.1, I18 | — |
 
 `tbl:main-page-rows` has no counterpart in the design log; it gathers I18 and the bubble `#m-spec-help`.
+`tbl:rest-routes` and `tbl:main-page-rest` have none either; they gather I39 and I8's rows with the code named in the
+row of `sec:main-page-rest`.
 
 ### Where the manual departs from the notes
 
@@ -214,6 +217,44 @@ number that the same equation, figure or table has in the design log, or a dash 
   "Background" was built as "Bkg".
 - **Not stated by any source, and so left out.** The Auto trigger mode's time-out, and why the spectrogram's window
   list leaves out the 7-term Blackman–Harris window.
+- **A source with no output ticked.** The chapter gave as the reason for "Tick at least one output." that the engine
+  would take no outputs as every one, as the comment in `app.js` (`startSource`) says. The gateway's
+  `gen_outputs_mask` and the engine (`engine_main.cpp`, the source's channel mask) take a mask of 0 as no output; the
+  chapter now says that the source would play on no output, and the comment is stale. I8's `source` row agrees with
+  the code.
+- **The REST section against the code** (`sec:main-page-rest`, read against the code named in its row). The section
+  follows the code where the notes differ:
+  - The state's `spectrum` record carries `complete` only while the gateway computes the spectrum itself
+    (`main_page.cpp`, the state's spectrum fields); with the engine's results it is absent, so that I39.3's example
+    path `spectrum.complete` answers 404. The section reads `complete`, `segments` and `target` from the readout.
+  - I8's `readout` row describes `peaks` as the largest tone above 10 Hz; the code reports each channel's fundamental
+    inside the measurement band.
+  - I8's `views` row says that a view left out of the message stays off; a view other than the four that a page has
+    by default is switched off by its absence even when it was on (`gw_core.cpp`, `views`).
+  - I8's rows leave out fields that the page sends and the gateway takes: the spectrum's `reject_overload` and
+    `vector`, the measurement's `jtest` and `jtest_margin_db`, the tone's `continuous`, the views `persist` and
+    `xy_persist`; the messages `persist`, `scope_average`, `xy_persist` and `spectrum_view` have no row of their own
+    (I24.5, I31.2, I33.5 and I36.1 describe them). The readout's `multitone`, `dim` and `crosstalk` are described
+    nowhere in the interface note.
+  - The scope's trigger arrives as `trigger` and is kept in the state as `scope.type`, which I8's `state` row does not
+    say.
+  - Sources 7 and 8 (slots 6 and 7) are always the inputs' pass-through (`generator.cpp`, I25.4), while the main page
+    offers eight sources of every kind; I8's `source` row does not say so.
+  - I39.7 says that the checks refuse a body over 64 KiB; the routes refuse one over 1 MiB, as I39.2 says, and
+    `remote_check.cpp` checks that.
+  - An independent read of the section against the code corrected the draft: the answer's `done` (true when no run
+    is going), the `204` and `404` of a trace request (`404` only with `after` 0), the readout's `complete` (only for a
+    linear average of a count or a length), the decoding listing's axis for minimum-maximum pairs, the program's wait
+    for the tone to reach the input before the average restarts, its deadline and its handling of a `404`, the views
+    of the other pages, the gateway's reading of the results from a program's first request, the `run` message's
+    `running`, the header's note (not for `views` and `display`), and the CSV route's `?axis=linear`.
+- **A tone message whose frequency is not a number, for the user to decide.** `gen_tone_message` (`generator.cpp`)
+  keeps a `freq_hz` that is not a number as the requested frequency, NaN, answers "frequency or level is not a number",
+  and returns before it sends anything; every later `tone` message without a valid `freq_hz`, `{"type": "tone", "on":
+  false}` included, then gets the same answer and does nothing, so that the tone cannot be stopped by that message
+  until a valid frequency is sent. A program that sends `"1.5k"` reaches this, and so does a page's empty frequency
+  field, which arrives as `null`. The section quotes the answer and does not describe the lasting effect, which is the
+  program's to fix.
 - **Labels whose meaning is in doubt.** The source field "Starting phase (degrees)" is named without explaining it,
   since I8.6 defines a wave's phase at the output stream's frame 0. The source line "By the engine" is described as
   naming whose results the figures are read from, since the gateway computes the figures (I18, P104.4).
@@ -243,7 +284,7 @@ number that the same equation, figure or table has in the design log, or a dash 
 
 | Manual section | Design log | Interface note | Code and bubbles |
 |---|---|---|---|
-| `sec:lockin-page`, the page and where its settings live | P22, P86.3, P86.10 (Table 201) | I8 (the `lockin` and `delta` rows), I8.3, I9.2, I9.5, I9.8, I16.2, I16.5 | `frontend/web/lockin.html`, `lockin.css`, `lockin.js` (`sendViews`, `readSubRow`, `narrowReadout`), `splitter.js`, `gateway/src/state_defaults.inc`, `gateway/src/preset.cpp` (`sec_lockin`, `load_lockin`) |
+| `sec:lockin-page`, the page and where its settings live | P22, P86.3, P86.10 (Table 201), P174 (typing numbers) | I8 (the `lockin` and `delta` rows), I8.3, I9.2, I9.5, I9.8, I16.2, I16.5 | `frontend/web/lockin.html`, `lockin.css`, `lockin.js` (`sendViews`, `readSubRow`, `narrowReadout`), `splitter.js`, `gateway/src/state_defaults.inc`, `gateway/src/preset.cpp` (`sec_lockin`, `load_lockin`) |
 | `sec:lockin-page-demod`, setting a demodulator | P22, P145.17 | I16.1, I16.4, I40.5 | `lockin.js` (`markOn`, `loadDemod`, `buildChans`, `fields`, `sendDemod`, `badFields`, `showReplies`, `reply`), the engine's refusals (`lockin_demod_problem` in `engine/src/lockin.cpp`) |
 | `sec:lockin-page-table`, the readout table | P22, P92.3 | I9.4, I16.1, I16.3, I16.5 | `lockin.js` (the readout rows, `readSubRow`), `lockin.html` (the table's columns), `lockin.css` |
 | `sec:lockin-page-rate`, the output rate | P22 (Eq. 30), P26 (Eqs. 55 and 56) | I16.1, I16.7 | `lockin.js` (`showPending`), `gateway/src/lockin.cpp` (`lockin_message`), `engine/src/lockin.cpp` (`min_rate`, `choose_D`); bubble `#li-rate-about` |
@@ -254,11 +295,38 @@ number that the same equation, figure or table has in the design log, or a dash 
 | `sec:lockin-page-history`, saving the history | P54.1, P54.3, P54.4, P54.6, P54.7, P56.1, P92.5 | I8.2, I37, I37.3 | `gateway/src/files.cpp` (`files_trace_route`, `trace_lockin`, `trace_lockin_stream`, `lockin_disk_csv`, `files_lockin_history_state`), `gateway/src/lockin_disk.cpp` and `.h`, `gateway/src/calexport.cpp`, `lockin.js` (`showHistory`) |
 | `sec:lockin-page-feedback`, the fast demodulators and the controller | P24, P24.1, P24.2 | I8.5, I16.6, I16.7 | `engine/src/feedback.cpp` (`fast_feed`, `ctl_render`), `lockin.js` (`fbFields`, `showFeedbackState`) |
 | `sec:lockin-page-pll`, the PLL | P22, P78.5, P92.2, P92.5 | I16.2, I16.3, I16.4 | `engine/src/pll.cpp`, `lockin.js` (the PLL lines); the PLL panel's bubble |
+| `sec:lockin-page-rest`, the Lock-in page from a program | P50.9, P174 | I8 (the `lockin` and `delta` rows), I8.2, I16, I22.6, I39 | `gateway/src/lockin.cpp` (`lockin_message`, the snapshot, `say`), `delta.cpp`, `files.cpp` (`trace_lockin_stream`, the history's CSV) |
 | `sec:lockin-page-procedures`, measurements step by step | P22, P24.3, P44.7, P82.6, P86.2 | I16.1, I16.7 | `notes/framework/gain_stability.md` (its Section 1) |
 | `sec:lockin-page-pitfalls`, what spoils a lock-in measurement | P22, P24.3, P24.4, P82.6 (Table 186) | I8.11, I13.1, I16.2, I17 | `notes/framework/e2x2_frame_drops.md` (its Section 9.5 and Eq. 23) |
 
+`tbl:lockin-page-rest` and `tbl:lockin-page-rest-frames` have no counterpart in the design log; they gather I8's
+`lockin` and `delta` rows and I16 with the code named in the row of `sec:lockin-page-rest`.
+
 ### Where the manual departs from the notes
 
+- **The REST section against the code** (`sec:lockin-page-rest`). The section follows the code where the notes
+  differ:
+  - I8's `lockin` row lists the snapshot's `demods`, `plls`, `stream` and `rate`; the code always adds each
+    demodulator's `cal` and the top-level `calibration` (I22.6), and with the feedback `fast` and `ctl` (I16.6),
+    whose list of `ctl`'s fields leaves out `outside`.
+  - I8's row writes the PLL's fields beside `pll_set`; the gateway reads them inside `settings`, as the page sends them.
+  - I16.7 says that a client computes the means' delay from D, command 50's fourth result; the gateway passes D on
+    nowhere, so that a program derives it from the input's rate and the output rate.
+  - I16.4's restart of every demodulator (code 53 with −1) and its restart of chosen demodulators' statistics (code 65's
+    second argument) cannot be reached from a message: the gateway takes an `index` from 0 to 7 and sends no second
+    argument.
+  - A `means` other than 1 is taken as 2, not refused, while I8 says 1 or 2.
+  - I8 gives the history's frames on disk as $\mathrm{round}(T f) + 1$; the code (`files.cpp`) keeps
+    $\mathrm{round}(T f)$.
+  - The gateway takes an unknown name without a refusal (in `set` an `input` as `single` and a `ref` as the
+    oscillator, in `fast_set` a `ref` as the generator, in `ctl_set` a `quantity` as `r` and an `actuator` as
+    `amplitude`), and an `index` out of range or an unknown `action` sends nothing and leaves no reply; the section says
+    so, and whether such messages should be refused is the user's to decide.
+  - An independent read of the section against the code corrected the draft: Auto phase sets the offset at once when
+    enough settled outputs are in hand, and its waiting reply comes in the answer; the fall-backs differ by action;
+    the frames carry ratios for a demodulator with Ratio to and NaN after a change of the output rate; `settled` waits
+    again after a Restart, a retune or a change of the means; the controller's `demod` is a fast demodulator; and the
+    program plays tone 1, checks for a refusal and has a deadline.
 - **Auto phase's waiting line** (`sec:lockin-page-phase`), fixed. The page's `reply` in `lockin.js` showed only texts
   that hold "refused: ", so that the line that the Auto phase button's title, I16.5 and P58 promise ("… Auto phase
   averaging the newest 10 time constants, N s left") never appeared. The user chose option A of P58.1: the page now
@@ -418,7 +486,7 @@ number that the same equation, figure or table has in the design log, or a dash 
 | Manual section | Design log | Interface note | Code and bubbles |
 |---|---|---|---|
 | `sec:fra-page`, the page and where its settings live | P45.7, P51, P86, P175.7, P175.8, P176, P176.11 | I13, I13.13, I13.14, I30.5, I30.6 | `frontend/web/fra.html`, `fra.js` (`FOLDABLE`, `renderHistory`, `displayResult`, `sendSettings`), `splitter.js`, `fra_history.js`, `gateway/src/state_defaults.inc` (`fra_settings`) |
-| `sec:fra-page-setup`, setting up a measurement | P40, P46, P89, P90, P143.7, P173; `../framework/fra_impulse_review.md`, finding 1 | I13, I13.11, I13.12, I20.4, I22 | `fra.html` (the form and its bubbles), `fra.js` (`levelFields`, `syncLevelFields`, `levelDbfs`, `outputBoxes`, `fieldProblem`), `units.js`, `state_defaults.inc` |
+| `sec:fra-page-setup`, setting up a measurement | P40, P46, P89, P90, P143.7, P173, P174 (typing numbers); `../framework/fra_impulse_review.md`, finding 1 | I13, I13.11, I13.12, I20.4, I22 | `fra.html` (the form and its bubbles), `fra.js` (`levelFields`, `syncLevelFields`, `levelDbfs`, `outputBoxes`, `fieldProblem`), `units.js`, `state_defaults.inc` |
 | `sec:fra-page-run`, running a measurement | P89, P90 | I13, I13.2, I13.5 | `fra.js` (`showStatus`, the handlers of Run, Cancel and Align delay), `engine/apps/engine_main.cpp` and `engine/src/fra_run.cpp` (the refusals) |
 | `sec:fra-page-external`, excitation from elsewhere | P176, P176.8 to P176.11 | I8.5, I13.14 | `fra.html` (the no-output line, Delay, Hits averaged, Window time constant and their bubbles), `fra.js` (`noOutput`, `freeMode`, `showState`, `fieldProblem`, `showStatus`, `externalText`), `fra_fit.js` (Q, window out), `engine/src/fra_run.cpp` (`fra_start_free`, `run_free`, `start_hits`, `run_hits`), `gateway/src/fra.cpp` (`x_result`) |
 | `sec:fra-page-list`, the measurements list | P51.7, P88, P115, P169 | I13.3, I13.4, I30.6 | `fra_history.js`, `fra_import.js`, `fra.js` (`renderHistory`, `normalizeRows`, `relativeTo`, `limitVerdict`, the Save buttons), `gateway/src/fra.cpp` (an import's minimum phase) |
@@ -426,8 +494,12 @@ number that the same equation, figure or table has in the design log, or a dash 
 | `sec:fra-page-impulse`, the impulse, the gate and the room | P46, P47, P102, P106; the review's finding 1 | I13.3, I13.4, I13.6, I13.12 | `fra.js` (`drawImpulse`, `requestGate`), `fra_math.js` (`gateErrorSpans`), `fra_decay.js`, `gateway/src/fra_calc.cpp` (`fra_impulse_gate`) |
 | `sec:fra-page-fit`, the curve fit | P111.15, P113 to P118, P120, P146 | I13.8, I13.9 | `fra_fit.js`, `polezero.js`, `fra_export.js`, `gateway/src/pz_fit.cpp` |
 | `sec:fra-page-refine`, automatic refinement and the automatic level | P89, P108.10, P143.7, P173 | I13.5, I13.7, I13.11 | `refine_ui.js`, `auto_level_ui.js`, `engine/src/refine.h`, `engine/src/auto_level.h` |
+| `sec:fra-page-rest`, a frequency response from a program | P50.11, P174, P176.8 to P176.12 | I13, I13.5, I13.13, I13.14, I39 | `gateway/src/fra.cpp` (`fra_handle`, the start, the replies), `fra_calc.cpp` (the gate), `fra_fit.cpp`, `files.cpp` (`fra_columns`); `frontend/examples/rest_fra_example.py`, `rest_fra_progress_example.py` |
 | `sec:fra-page-procedures`, measurements step by step | P28.1, P46, P89 | I13 | — |
 | `sec:fra-page-pitfalls`, what spoils a frequency-response measurement | P46 (its live results), P88.4, P89.5; the review's finding 1 | I13 | — |
+
+`tbl:fra-page-rest-start` and `tbl:fra-page-rest-rows` have no counterpart in the design log; they gather I8's `fra`
+rows and I13 with the code named in the row of `sec:fra-page-rest` and `engine/src/results_layout.h`.
 
 ### Figures
 
@@ -512,6 +584,29 @@ These are the program's, not the manual's; the manual describes what the page do
   $-4\times10^{-24}$, $Q$ of $3.5\times10^{22}$ and $3.6\times10^{25}$: Stable poles bounds a pole's real part at 0, and
   the refinement brings the pairs to that bound to follow single points. The dialog's message names the 150 Hz
   resonance's missing points and suggests the automatic refinement, which cannot help a resonance that narrow.
+- **Found while writing the REST section** (`sec:fra-page-rest`), for the user to decide:
+  - A start reads its own message alone and takes 0 for a field it leaves out (`fra.cpp`, the start): a start without
+    `dbfs` plays at 0 dBFS, full scale, and one without `settle_ms` or `dwell_ms` uses 0. The page always sends them;
+    a program may not. The section tells a program to send every field; whether the gateway should refuse a start
+    without a level, or take the page's form for a field left out, is the user's to decide.
+  - The start's `output` must be present but is not used: the run is measured against the lowest output of the mask.
+    The two example programs take `--output` and send it as `output`, so that it chooses nothing unless `--outputs`
+    is given too; their docstrings call it the output the response is measured against.
+  - The gateway also takes the actions `time_response` and `min_phase`, with the replies `fra_time` and
+    `fra_min_phase`, which the page uses and the interface note does not describe; I8's `fra` row lists only start,
+    cancel, gate, fit and fit_cancel, and not settings, align, forget and decay (I13.5, I13.10 and I36.1 have those).
+  - I8's `fra_gate` row leaves out `filter_corrected`, `equaliser_corrected` and `partial`; I36.1's list of the kept
+    form leaves out `align_s`, `delay_ms`, `hits`, `tau_w_s` and `auto_level`.
+  - I39 does not say that an impulse's samples come from `GET /fra/impulse/{run}`, outside `/api/v1/`, nor that the
+    gated response of an impulse comes only from a `gate` request.
+  - An independent read of the section against the code corrected the draft: the messages exempt from the view's rule
+    (`settings`, `fit`, `fit_cancel`, `fra_outputs`, and `align` and `forget` with the view `sweep`); what a start
+    without `dbfs` plays (full scale under the default level limit, the automatic level's `start_dbfs` when it is on);
+    which fields "Invalid measurement settings." covers; the stages that `done` and `total` count; the free run's end;
+    `norm_deg`, 0; the last result of a cancelled or failed run, which keeps `partial`; `offset_frames`; `snr_db` and
+    `fra_room` only where they apply, and `fra_sti`; when the page sends a gate; the gateway's `min_phase`,
+    `time_response` and `decay`, and the results it keeps; the align's mask; the fit's `delay` in seconds; and the
+    example programs' `--outputs` and `--save`.
 
 ### What the review against the code found
 
