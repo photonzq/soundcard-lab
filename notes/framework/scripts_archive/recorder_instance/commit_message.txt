@@ -1,0 +1,11 @@
+Recorder: --instance, so that a second instance records its own engine
+
+Found in plan 179.4: the recorder had no --instance and always attached to instance 1's engine, and the gateway did
+not pass its instance, so Record in the page of instance 2 or higher recorded instance 1's engine, or found none.
+The user asked to fix it at once, the option taken on Android too, where the app runs instance 1 alone. The recorder
+takes --instance K (1 to 100, default 1; argparse's errors as for its other options), sets the gateway's instance
+before it attaches, and writes "instance" into its status (NAME.status.json and PID.json); the gateway passes
+--instance K from instance 2 on in both of its command lines, and lists only the recorders of its own instance,
+taking a status without the field as instance 1. The status folder stays one for all instances, since on Linux
+`recorder --stop PID` sends its signal only to a process whose PID.json is there. interfaces.md (Sections 15.5 and
+15.6), recording_guide.md's Table 1 and the recorder's help name the option.

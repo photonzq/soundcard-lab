@@ -1,0 +1,223 @@
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+//     recorder [--streams input,output] [--seconds T] [--pre S] [--dir DIR] [--name NAME]
+//              [--queue-seconds Q] [--poll-ms P]
+//     recorder --trigger once|repeat --post A [--pre S] [--streams ...] [--dir DIR] [--name PREFIX] ...
+>>>> NEW
+//     recorder [--streams input,output] [--seconds T] [--pre S] [--dir DIR] [--name NAME]
+//              [--queue-seconds Q] [--poll-ms P] [--instance K]
+//     recorder --trigger once|repeat --post A [--pre S] [--streams ...] [--dir DIR] [--name PREFIX] ...
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+// new event and lets one that runs finish; a stop ends the event that runs and the recorder.
+>>>> NEW
+// new event and lets one that runs finish; a stop ends the event that runs and the recorder.
+//
+// --instance K attaches the recorder to the engine of instance K (framework_plan.md, Sections 148 and 179.5), which
+// the gateway of an instance from 2 on passes, and writes K into its status, so that only that instance's gateway
+// lists it. The Android app runs instance 1 alone, so there the option is taken and never given.
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+#include "engine_link.h"
+>>>> NEW
+#include "engine_link.h"
+#include "instance.h"  // gw_set_instance, gw_instance: the engine's instance (--instance)
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+                 "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS] [--stop PID]\n"
+                 "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+                 "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+>>>> NEW
+                 "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS] [--stop PID]\n"
+                 "                [--instance INSTANCE]\n"
+                 "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+                 "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+                 "                [--instance INSTANCE]\n"
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+        "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+>>>> NEW
+        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS] [--instance INSTANCE]\n"
+        "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+        "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "                [--instance INSTANCE]\n"
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+        "  --poll-ms P          the interval at which the recorder copies new frames (default 30)\n"
+>>>> NEW
+        "  --poll-ms P          the interval at which the recorder copies new frames (default 30)\n"
+#if defined(_WIN32)
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is Local\\scm-engine-K; the status names it, so that only that instance's\n"
+        "                       gateway lists the recorder; the gateway of an instance from 2 on passes its own\n"
+#elif defined(__ANDROID__)
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is /scm-<uid>-engine-K; the app runs instance 1 alone\n"
+#else
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is /scm-<uid>-engine-K; the status names it, so that only that instance's\n"
+        "                       gateway lists the recorder; the gateway of an instance from 2 on passes its own\n"
+#endif
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+static yyjson_mut_val* status_obj(yyjson_mut_doc* d, const std::string& name, const std::string& folder,
+                                  std::vector<Recording>* recs) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
+    yyjson_mut_obj_add_strcpy(d, o, "name", name.c_str());
+    yyjson_mut_obj_add_strcpy(d, o, "dir", folder.c_str());
+>>>> NEW
+static yyjson_mut_val* status_obj(yyjson_mut_doc* d, const std::string& name, const std::string& folder,
+                                  std::vector<Recording>* recs) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
+    yyjson_mut_obj_add_strcpy(d, o, "name", name.c_str());
+    yyjson_mut_obj_add_strcpy(d, o, "dir", folder.c_str());
+    yyjson_mut_obj_add_uint(d, o, "instance", gw_instance());  // only this instance's gateway lists it (--instance)
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+    yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
+    yyjson_mut_obj_add_strcpy(d, o, "name", a->name.c_str());
+    yyjson_mut_obj_add_strcpy(d, o, "dir", a->folder.c_str());
+>>>> NEW
+    yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
+    yyjson_mut_obj_add_strcpy(d, o, "name", a->name.c_str());
+    yyjson_mut_obj_add_strcpy(d, o, "dir", a->folder.c_str());
+    yyjson_mut_obj_add_uint(d, o, "instance", gw_instance());  // only this instance's gateway lists it (--instance)
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+// A float option (argparse's type=float); false with argparse's message.
+>>>> NEW
+// A whole number as argparse's type=int reads it (py_int_of on the option's text); false when the text is none.
+static bool int_text(const std::string& text, int64_t* out) {
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_doc* sd = yyjson_mut_val_imut_copy(yyjson_mut_strcpy(md, text.c_str()), nullptr);
+    const bool ok = py_int_of(yyjson_doc_get_root(sd), out);
+    yyjson_doc_free(sd);
+    yyjson_mut_doc_free(md);
+    return ok;
+}
+
+// A float option (argparse's type=float); false with argparse's message.
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+                                {"--trigger", "", false}, {"--post", "", false},          {"--disarm", "", false}};
+>>>> NEW
+                                {"--trigger", "", false}, {"--post", "", false},          {"--disarm", "", false},
+                                {"--instance", "", false}};
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+    if (!positional.empty()) return usage_error("unrecognized arguments: " + positional[0]);
+    if (opt(&opts, "--export")->seen) return export_main(&opts);
+>>>> NEW
+    if (!positional.empty()) return usage_error("unrecognized arguments: " + positional[0]);
+    // --instance K: the engine of instance K and its gateway's list (framework_plan.md, Sections 148 and 179.5), set
+    // before anything attaches to the engine
+    if (const Option* in = opt(&opts, "--instance"); in->seen) {
+        int64_t k = 0;
+        if (!int_text(in->value, &k))
+            return usage_error("argument --instance: invalid int value: " + py_repr_str(in->value));
+        if (k < 1 || k > 100) return usage_error("argument --instance: the instance must be from 1 to 100");
+        gw_set_instance(static_cast<unsigned>(k));
+    }
+    if (opt(&opts, "--export")->seen) return export_main(&opts);
+==== END
+==== FILE gateway/src/record.cpp
+<<<< OLD
+#include "gw.h"
+#include "main_page.h"
+>>>> NEW
+#include "gw.h"
+#include "instance.h"  // gw_instance: the recorder started for this gateway's instance (Section 179.5)
+#include "main_page.h"
+==== END
+==== FILE gateway/src/record.cpp
+<<<< OLD
+        if (pid == 0 || pid > UINT32_MAX) continue;
+        yyjson_mut_val* row = yyjson_mut_arr_add_obj(d, rows);
+>>>> NEW
+        if (pid == 0 || pid > UINT32_MAX) continue;
+        // this gateway's instance alone: a recorder writes its instance into its status, and one without it (a
+        // recorder before framework_plan.md, Section 179.5) served instance 1
+        yyjson_val* inst = yyjson_obj_get(src, "instance");
+        if ((yyjson_is_uint(inst) ? yyjson_get_uint(inst) : 1) != gw_instance()) continue;
+        yyjson_mut_val* row = yyjson_mut_arr_add_obj(d, rows);
+==== END
+==== FILE gateway/src/record.cpp
+<<<< OLD
+    } else if (est.seconds) {
+        command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
+    }
+>>>> NEW
+    } else if (est.seconds) {
+        command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
+    }
+    if (gw_instance() > 1)  // the engine of this gateway's instance (framework_plan.md, Sections 148 and 179.5)
+        command += L" --instance " + std::to_wstring(gw_instance());
+==== END
+==== FILE gateway/src/record.cpp
+<<<< OLD
+    } else if (est.seconds) {
+        args.push_back("--seconds");
+        args.push_back(py_format_g(*est.seconds, 6));
+    }
+>>>> NEW
+    } else if (est.seconds) {
+        args.push_back("--seconds");
+        args.push_back(py_format_g(*est.seconds, 6));
+    }
+    if (gw_instance() > 1) {  // the engine of this gateway's instance (framework_plan.md, Sections 148 and 179.5)
+        args.push_back("--instance");
+        args.push_back(std::to_string(gw_instance()));
+    }
+==== END
+==== FILE notes/framework/interfaces.md
+<<<< OLD
+             [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P]
+>>>> NEW
+             [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P] [--instance K]
+==== END
+==== FILE notes/framework/interfaces.md
+<<<< OLD
+that wants the recording to outlive it starts the process detached, in a process group of its own and without a
+console window.
+>>>> NEW
+that wants the recording to outlive it starts the process detached, in a process group of its own and without a
+console window. `--instance K` (1 to 100, default 1) attaches the recorder to the engine of instance K
+(framework_plan.md, Sections 148 and 179.5), and the gateway of an instance from 2 on passes its own.
+==== END
+==== FILE notes/framework/interfaces.md
+<<<< OLD
+`%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
+>>>> NEW
+`%LOCALAPPDATA%`, hold `pid`, `name`, `dir`, `instance` (the engine's instance: a gateway lists only the recorders of
+its own instance, and takes a status without it as instance 1) and, for each stream, `file`, `frames`, `next_index`,
+`frames_missed`,
+==== END
+==== FILE notes/framework/interfaces.md
+<<<< OLD
+             [--queue-seconds Q] [--poll-ms P]
+recorder.exe --disarm PID
+>>>> NEW
+             [--queue-seconds Q] [--poll-ms P] [--instance K]
+recorder.exe --disarm PID
+==== END
+==== FILE gateway/recorder/recording_guide.md
+<<<< OLD
+| `--poll-ms P` | Interval at which the recorder copies new frames | 30 |
+>>>> NEW
+| `--poll-ms P` | Interval at which the recorder copies new frames | 30 |
+| `--instance K` | The instance of the program whose engine it records, 1 to 100; the gateway of an instance from 2 on passes its own | 1 |
+==== END

@@ -4175,3 +4175,14 @@ script, the numbers computed for the chapters, and their commits.
 | `help_texts/fig_help_by_system.py` | Figure 523, the options whose help differs by system as a matrix against Windows, Linux and Android (Table 411). | `figures/framework_help_by_system.png` |
 | `help_texts/section179.md` | The text of plan Section 179 as appended. | Historical |
 | `help_texts/commit_section179.py` | Section 179, these rows, the scripts and Figure 523 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The recorder's --instance (`recorder_instance/`, plan Section 179.5)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `recorder_instance/instance_edits.txt` | The edits, each an OLD block of HEAD's text and its NEW: the recorder's `--instance` and the instance in its status (`gateway/recorder/recorder_main.cpp`), the gateway passing it and listing its own instance's recorders (`gateway/src/record.cpp`), `interfaces.md` and `recording_guide.md`. | Read by `commit_recorder_instance.py` |
+| `recorder_instance/commit_recorder_instance.py` | The code commit of 179.5: the edits file applied to HEAD's text through a private index. `prepare` commits without moving main, so that the commit can be built first; `finish` moves main. Run from the repository's root. | Historical |
+| `recorder_instance/commit_message.txt` | That commit's message, which `commit_recorder_instance.py` reads. | Historical |
+| `recorder_instance/instance_run.sh` | On the Linux test computer, builds the Linux package of an export of the prepared commit, unpacks it without installing it, runs the recorder with bad, missing and given instances against no engine and against an engine of instance 2 without audio devices, then compiles the Android programs. Arguments: the work folder, the Android HOME, the build number, the commit. | `<work>/logs` |
+| `recorder_instance/section179_5.md` | The text of plan Section 179.5 as appended. | Historical |
+| `recorder_instance/commit_section179_5.py` | Section 179.5, these rows and the scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
