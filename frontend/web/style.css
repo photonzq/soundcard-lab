@@ -551,6 +551,11 @@ dialog.floating, .info-pop { border: 1px solid var(--surface-stroke); }
 .capture-menu button { text-align: left; }
 .capture-menu button[hidden] { display: none; }
 .capture-menu .capture-msg { margin: 2px 0 0; height: 32px; overflow: hidden; overflow-wrap: anywhere; }
+/* The browser's own progress bar while a picture is saved, copied or uploaded, shown once the work has taken 300 ms;
+   its row is kept when idle, so that the menu's height never changes (framework_plan.md, Section 170.12). */
+.capture-menu .capture-progress { width: 100%; visibility: hidden; }
+.capture-menu .capture-progress.shown { visibility: visible; }
+.capture-menu[aria-busy="true"] { cursor: progress; }
 
 /* A scale's value box while Auto holds: the range in force, in the secondary text colour (ui_audit.md, REN-6). */
 .scale .auto-range { color: var(--text2); }

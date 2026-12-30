@@ -1,7 +1,7 @@
 // The picture of a plot panel (framework_plan.md, Section 170; interfaces.md, Section 9.15). A right-click on a plot
 // takes the picture at once and opens a small menu that saves it (a download), copies it (where the browser allows the
-// clipboard) or keeps it in the data folder (pictures/, through POST /api/data/upload). Shift with the right-click
-// leaves the browser's own menu.
+// clipboard) or keeps it in the data folder (pictures/, through POST /api/data/upload), saying so while it works.
+// Shift with the right-click leaves the browser's own menu.
 //
 // The picture is what the plot's canvases hold, copied at their places into one canvas at the display's density and in
 // its theme (the user's choice: as shown), under a bar that the capture writes in a small font: the page's name, the
@@ -21,6 +21,9 @@
     const BAR_LINE_PX = 15;        // its line height
     const BAR_PAD_PX = 4;          // above and below its lines, and at its left
     const MARGIN_WAIT_MS = 400;    // the longest wait for the page's drawing after a margin's right-click
+    // The wait before the menu's progress bar shows while a picture is saved, copied or uploaded: about 300 ms, the
+    // user's choice, so that a fast save shows the line's text alone (framework_plan.md, Sections 170.11 and 170.12)
+    const PROGRESS_DELAY_MS = 300;
     const PICTURES_DIR = "pictures";  // the data folder's subfolder for the pictures kept there
 
     const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -351,7 +354,7 @@
     }
 
     // ---- the menu ---------------------------------------------------------------------------------------------------
-    let menu = null, picture = null, ticket = 0;
+    let menu = null, picture = null, ticket = 0, busy = null;  // busy: a save in progress, with its bar's timer
 
     function say(text) {
         const p = menu.querySelector(".capture-msg");
@@ -375,11 +378,12 @@
             '<button type="button" role="menuitem" data-do="save">Save picture</button>' +
             '<button type="button" role="menuitem" data-do="copy">Copy picture</button>' +
             '<button type="button" role="menuitem" data-do="data">Save to the data folder</button>' +
-            '<p class="small capture-msg" role="status"></p>';
+            '<p class="small capture-msg" role="status"></p>' +
+            '<progress class="capture-progress" aria-label="Picture in progress"></progress>';
         document.body.append(menu);
         menu.addEventListener("click", e => {
             const b = e.target.closest("button[data-do]");
-            if (b && picture) act(b.dataset.do, picture);
+            if (b && picture && !busy) act(b.dataset.do, picture);
         });
         menu.addEventListener("contextmenu", e => e.preventDefault());
         document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
@@ -396,7 +400,38 @@
         menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
     }
 
+    // A save, a copy or an upload in progress (framework_plan.md, Section 170.12, the user's case B of 170.11): every
+    // item disabled, the line saying what is done, the waiting cursor (aria-busy), and the browser's progress bar
+    // without a value, in the row the menu always keeps for it, once the work has taken PROGRESS_DELAY_MS.
+    function working(text) {
+        for (const b of menu.querySelectorAll("button")) b.disabled = true;
+        menu.setAttribute("aria-busy", "true");
+        say(text);
+        const bar = menu.querySelector(".capture-progress");
+        busy = {timer: setTimeout(() => bar.classList.add("shown"), PROGRESS_DELAY_MS)};
+    }
+
+    // The end of it: the bar hidden and its timer stopped, and the items enabled again when asked.
+    function idle(enable) {
+        if (busy) clearTimeout(busy.timer);
+        busy = null;
+        menu.querySelector(".capture-progress").classList.remove("shown");
+        menu.removeAttribute("aria-busy");
+        if (enable) for (const b of menu.querySelectorAll("button")) b.disabled = false;
+    }
+
     async function act(what, pic) {
+        // The outcome goes on the line only while the menu still shows this picture: a right-click meanwhile (open)
+        // moves the ticket on, and the work then ends unseen, as it does when the menu is closed.
+        const mine = ticket;
+        const done = text => {
+            if (mine !== ticket) return;
+            idle(true);
+            say(text);
+        };
+        // synchronous, so that the copy's write below still starts in the click (Section 171.3)
+        working(what === "copy" ? "Copying the picture…" : what === "data" ? "Saving to the data folder…"
+                                                                            : "Saving the picture…");
         try {
             if (what === "copy") {
                 // The write starts in the click itself, the PNG given as a promise that the clipboard waits for:
@@ -406,7 +441,7 @@
                 // Firefox from 127, Safari from 13.1 (MDN's browser-compat-data; framework_plan.md, Section 171.3).
                 // The PNG with its text, which the clipboard may encode again (framework_plan.md, Section 170.9).
                 await navigator.clipboard.write([new ClipboardItem({"image/png": pngOf(pic)})]);
-                say("Copied to the clipboard.");
+                done("Copied to the clipboard.");
                 return;
             }
             const blob = await pngOf(pic);
@@ -418,18 +453,18 @@
                 a.click();
                 a.remove();
                 setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-                say(`Sent to the browser's downloads as ${pic.name}.`);
+                done(`Sent to the browser's downloads as ${pic.name}.`);
             } else if (what === "data") {
                 const url = `/api/data/upload?dir=${encodeURIComponent(PICTURES_DIR)}&name=${encodeURIComponent(pic.name)}`;
                 const r = await fetch(url, {method: "POST", body: blob});
                 let a = null;
                 try { a = await r.json(); } catch (_) { a = null; }
-                say(a && a.message ? a.message
-                                   : r.ok ? `Saved to the data folder as ${PICTURES_DIR}/${pic.name}.`
-                                          : `Not saved: the gateway answered ${r.status}.`);
+                done(a && a.message ? a.message
+                                    : r.ok ? `Saved to the data folder as ${PICTURES_DIR}/${pic.name}.`
+                                           : `Not saved: the gateway answered ${r.status}.`);
             }
         } catch (e) {
-            say(`Not done: ${e && e.message ? e.message : e}`);
+            done(`Not done: ${e && e.message ? e.message : e}`);
         }
     }
 
@@ -437,6 +472,7 @@
         ensureMenu();
         const mine = ++ticket;
         picture = null;
+        idle(false);  // a save of the picture before goes on unseen: its bar and its waiting cursor go
         for (const b of menu.querySelectorAll("button")) b.disabled = true;
         menu.querySelector('[data-do="copy"]').hidden = !canCopy();
         say("Taking the picture…");

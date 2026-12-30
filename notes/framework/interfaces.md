@@ -3198,6 +3198,13 @@ name and then what was done:
 - *Save to the data folder*: the PNG sent to `POST /api/data/upload?dir=pictures&name=NAME` (Section 8.2), the
   gateway's answer shown.
 
+While an item works (framework_plan.md, Section 170.12), its line says so, "Saving the picture…", "Copying the
+picture…" or "Saving to the data folder…", every item is disabled and the menu carries `aria-busy="true"`, which gives
+the waiting cursor. Once the work has taken `PROGRESS_DELAY_MS`, 300 ms, the browser's progress bar without a value
+(`.capture-progress`) shows in a row under the line that the menu keeps while idle, so that its height never changes.
+The outcome is written only while the menu shows the same picture: a right-click meanwhile starts a new one, and the
+earlier work ends unseen, as it does when the menu is closed.
+
 Escape, a click elsewhere or leaving the window closes it. On a touch screen a long press gives the same event.
 
 **The PNG's text.** The page writes text into the browser's PNG before any of the menu's items uses it

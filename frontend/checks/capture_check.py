@@ -14,7 +14,10 @@ where WebGL draws with the software renderer when chosen):
 - the menu: a right-click opens it with the file's name, Save picture downloads that PNG, Save to the data folder
   sends it to the upload (pictures/), Copy picture clicked as a user clicks puts a PNG on the clipboard (the write
   started in the click, framework_plan.md, Section 171.3), Escape closes it, and Shift with the right-click leaves
-  the browser's own menu;
+  the browser's own menu; while an item works (framework_plan.md, Section 170.12), with the browser's PNG encoder
+  slowed in the page, the line says so with every item disabled and the menu busy, the progress bar shows in its
+  kept row only after 300 ms and goes with the outcome, the menu's height never changes, and a right-click meanwhile
+  keeps the earlier save's outcome off the new picture's line;
 - the text in the picture's PNG (framework_plan.md, Section 170.9): right after IHDR the iTXt chunks Title,
   Creation Time, Description and, with a state on the page, Source, and a tIME, every CRC as zlib computes it,
   the texts as the bar gives them, read by this script and by Pillow; in the downloaded file too; and whether
@@ -399,6 +402,64 @@ async def menu(cdp, downloads, uploads):
     await cdp.key("Escape")
 
 
+# The browser's PNG encoder slowed in the page by DELAY ms (the callback of toBlob held back), for the checks of a
+# save in progress; FAST_PNG puts the browser's own back.
+SLOW_PNG = """(() => {{ window.__ownToBlob = window.__ownToBlob || HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) {{
+    return window.__ownToBlob.call(this, blob => setTimeout(() => cb(blob), {delay}), ...rest); }};
+  return true; }})()"""
+FAST_PNG = """(() => { if (window.__ownToBlob) HTMLCanvasElement.prototype.toBlob = window.__ownToBlob;
+  return true; })()"""
+# The menu while an item works: the line, busy, the bar shown, its row's height, every item disabled, the menu's height
+BUSY = """(() => { const m = document.querySelector('.capture-menu'), p = m.querySelector('.capture-progress');
+  return {msg: m.querySelector('.capture-msg').textContent, busy: m.getAttribute('aria-busy') === 'true',
+          bar: getComputedStyle(p).visibility === 'visible', row: p.getBoundingClientRect().height,
+          disabled: [...m.querySelectorAll('button')].every(b => b.disabled),
+          height: Math.round(m.getBoundingClientRect().height)}; })()"""
+SAVE_NOW = "(() => {{ document.querySelector('.capture-menu [data-do=save]').click(); return " + "{busy}" + "; }})()"
+
+
+async def busy_state(cdp, until, timeout):
+    t0 = time.monotonic()
+    while True:
+        s = await cdp.js(BUSY)
+        if until(s) or time.monotonic() - t0 > timeout:
+            return s, time.monotonic() - t0
+        await asyncio.sleep(0.05)
+
+
+async def menu_in_progress(cdp):
+    print("the menu while a save works (Section 170.12)")
+    g = await cdp.js(RECT.format(canvas="scopePlot.canvas"))
+    x, y = g["vx"] + g["l"] / 2, g["vy"] + g["t"] + g["ph"] / 2
+    await right_click(cdp, x, y)
+    m = await menu_state(cdp, lambda m: m and m["open"] and m["enabled"])
+    idle = await cdp.js(BUSY)
+    check("  idle: the bar hidden, its row kept, the menu not busy",
+          m and m["open"] and not idle["bar"] and idle["row"] > 0 and not idle["busy"], idle)
+    await cdp.js(SLOW_PNG.format(delay=1200))
+    now = await cdp.js(SAVE_NOW.format(busy=BUSY))
+    check("  Save picture, slow encoder: at once the line says so, every item disabled, the menu busy, no bar yet",
+          now["msg"] == "Saving the picture…" and now["disabled"] and now["busy"] and not now["bar"], now)
+    s, t = await busy_state(cdp, lambda s: s["bar"], 1.0)
+    check(f"  the bar shows after about 300 ms ({t:.2f} s after the click's answer), the menu's height unchanged",
+          s["bar"] and 0.15 <= t <= 0.9 and s["height"] == idle["height"] and s["busy"], (s, idle["height"]))
+    s, t = await busy_state(cdp, lambda s: s["msg"].startswith("Sent to the browser's downloads as "), 5.0)
+    check("  the outcome: the line says what was done, the bar hidden, the items enabled, the menu not busy",
+          s["msg"].startswith("Sent to the browser's downloads as ") and not s["bar"] and not s["disabled"] and
+          not s["busy"] and s["height"] == idle["height"], s)
+    await cdp.js(SAVE_NOW.format(busy=BUSY))
+    await right_click(cdp, x, y - 40)  # above the menu, which lies where the first right-click was
+    m = await menu_state(cdp, lambda m: m and m["open"] and m["enabled"])
+    await asyncio.sleep(1.6)  # the first save's encoder answers 1.2 s after its click
+    s = await cdp.js(BUSY)
+    check("  a right-click during a slow save: the new picture's name stays on the line, no bar, the menu not busy",
+          bool(NAME.match(s["msg"])) and not s["bar"] and not s["busy"] and not s["disabled"], s)
+    await cdp.js(FAST_PNG)
+    await cdp.key("Escape")
+    await menu_state(cdp, lambda m: m and not m["open"])
+
+
 COPY_BUTTON = """(() => { const r = document.querySelector('.capture-menu [data-do=copy]').getBoundingClientRect();
   return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()"""
 CLIPBOARD = """(async () => { const items = await navigator.clipboard.read();
@@ -511,6 +572,7 @@ async def run(out):
             await main_page(cdp, base, out)
             await picture_text(cdp)
             await menu(cdp, downloads, uploads)
+            await menu_in_progress(cdp)
             await fra_page(cdp, base)
             await lockin_page(cdp, base)
             check("no exception in the pages", not cdp.exceptions, cdp.exceptions[:3])

@@ -47536,7 +47536,35 @@ outcome is written only while its own picture is the menu's, as `open` already g
   of any picture, which copies the canvases and the cursor's lines alone. It covers a little of the plot meanwhile, and
   every page's plots would need a corner that hides nothing of importance.
 
-Status: for the user to choose a case, and with B or C the bar's delay; nothing is built yet.
+Status: the user chose B with the bar after about 300 ms, built as 170.12 records.
+
+### 170.12 The user's choice, the bar after about 300 ms, as built
+
+The user chose case B of 170.11, the menu's line with the browser's progress bar under it, and the bar's delay of
+about 300 ms, so that a fast save shows the text alone. As built in `frontend/web/capture.js` and `style.css`:
+
+- A click on an item calls `working`, which disables every item, writes "Saving the picture…", "Copying the
+  picture…" or "Saving to the data folder…" on the line, sets `aria-busy="true"` on the menu, to which `style.css`
+  gives the waiting cursor, and starts a timer of `PROGRESS_DELAY_MS`, 300 ms, that shows the bar. `working` changes
+  the page and waits for nothing, so that the copy's write still starts in the click (171.3).
+- The bar is a `progress` element without a value, the browser's own, in a row under the line that the menu always
+  keeps: hidden with `visibility` while nothing works and never removed, so that the menu's height stays the same,
+  142 pixels in the check.
+- The outcome goes through `done`, which writes it, stops the timer, hides the bar and enables the items, but only
+  while the menu's counter (`ticket`) is the one the click read. A right-click meanwhile moves the counter on and
+  clears the bar (`open` calls `idle`), so that the earlier work ends unseen, as it does when the menu is closed. A
+  click on an item while a save works is refused, the items being disabled and `busy` set.
+
+`frontend/checks/capture_check.py` slows the browser's PNG encoder in the page by 1.2 s, wrapping `toBlob` for this
+check alone, and checks five things, all passing: at rest the bar is hidden and its row kept; at the click the line
+reads "Saving the picture…" with every item disabled, the menu busy and no bar yet; the bar shows 0.31 s after the
+click's answer, the menu's height unchanged; the outcome then replaces the text, with the bar hidden and the items
+enabled; and a right-click during a slow save keeps the new picture's name on the line. Served from a copy of the
+frontend on the local disk, the whole check passes, 50 checks for this change and 45 for HEAD's code. Run in the
+Drive checkout itself, two earlier checks fail for this change: the header's input after the socket's close, and
+through it the PNG's text keys, which then hold a Source. HEAD's code was not run there, so whether the Drive alone
+causes this is not settled. `capture_png_text_check.js` passes its 27 checks. The manual's Chapter 5 and
+interfaces.md Section 9.15 describe the indicator. Nothing was tried on a weak computer.
 
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 

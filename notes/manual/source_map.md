@@ -184,7 +184,7 @@ number that the same equation, figure or table has in the design log, or a dash 
 | Manual section | Design log | Interface note | Code and bubbles |
 |---|---|---|---|
 | `sec:main-page`, the page and where its settings live | P63.7, P86.14, P174 (typing numbers) | I8 | `frontend/web/index.html`, `app.js` (`showState`, `VIEW_IDS`, `sendView`, `followView`), `header.js`, `gateway/src/main_page.cpp`, `gateway/src/processing.cpp` (`scope_init`, `spectrogram_init`), `gateway/src/measure.h` |
-| `sec:main-page-plots`, the plots and what they share | P170.6, P170.7 | I9.8, I9.15 | `plot.js` (`zoomButtons`), `app.js` (`setOpen`, `writeReadout`, `staleReason`), `capture.js` |
+| `sec:main-page-plots`, the plots and what they share | P170.6, P170.7, P170.12 | I9.8, I9.15 | `plot.js` (`zoomButtons`), `app.js` (`setOpen`, `writeReadout`, `staleReason`), `capture.js` |
 | `sec:main-page-display`, the Display panel | P68 | — | `plot.js` (`channelTicks`, `freqAxisOf`, `fitFreqLists`), `units.js` (`SYSTEMS`), `save.js`; bubbles `#f-range-about`, `#units-about` |
 | `sec:main-page-scope`, the scope | P52.1 to P52.4, P81, P155.10, P155.11 | I9.13, I11.1, I11.4, I24 | `app.js` (`triggerFields`, `scopeLevelMarks`, `showScopeAverage`, `persistCount`, `scopeCursor`); bubbles `#sdraw-help`, `#savg-help`, `#persist-help` |
 | `sec:main-page-spectrum`, the spectrum | P51.2, P51.3, P52.3, P60, P63.7, P84.4, P85, P96, P101.2, P101.4, P132.4, P172 | I8.7, I9.16, I11.2, I11.3, I14 | `app.js` (`updateSpecInfo`, `showReadout`, `vectorOptions`, `crossFields`, `showBandPower`, `bgUi`, `bgBottom`, `specCsvLink`), `fftdialog.js`, `bgsub.js`; bubbles `#spec-scale-help`, `#fft-about`, `#avg-help`, `#avg-reject-help`, `#cross-help`, `#band-help`, `#rta-help`, `#bg-about` |

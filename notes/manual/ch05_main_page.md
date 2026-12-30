@@ -64,6 +64,12 @@ the moment and, as its source, the input device and its rate, so that a file fou
 [@fig:main-export-spectrum], [@fig:main-export-scope] and [@fig:main-export-spectrogram] are pictures exported in this
 way from the page of [@fig:main-page].
 
+While one of the menu's items works, which on a slow computer can take seconds, its line says so ("Saving the
+picture…", "Copying the picture…" or "Saving to the data folder…") and the items wait; once the work has taken 300 ms,
+a moving bar under the line shows that it goes on. The line then says what was done, as "Sent to the browser's
+downloads as" and the file's name. Closing the menu or a right-click on a plot meanwhile does not stop the work, which
+then ends unseen.
+
 ![The Spectrum panel's picture as a right-click in its margin exports it: the bar with the page, the panel and the
 moment, the settings and the channels shown, over the plot as
 drawn.](figures/ch05_export_spectrum.png){#fig:main-export-spectrum width=100%}
