@@ -4,7 +4,7 @@
 // generator's other sources on the output, the live oscilloscope and spectrum of the input (published in the results
 // mapping), ping and shutdown. Clients (the Python gateway, scripts) read the results and the samples.
 //
-// Usage: engine --help
+// Usage: engine --help (the options of the system it runs on; framework_plan.md, Section 179)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -232,49 +232,132 @@ struct Options {
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
     char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
     uint32_t instance;          // --instance: this engine's instance, its directory and journal (Section 148); 1 first
+    bool help;                  // --help or -h: the help asked for, which ends the engine with exit code 0
 };
 
+// The help (--help or -h; an option the engine does not take prints it too, with exit code 2): the options that apply
+// on this system alone, each in this system's terms (framework_plan.md, Section 179): WASAPI's endpoints on Windows,
+// with ASIO's drivers where the build has ASIO; ALSA's PCMs on Linux; AAudio on Android. The option of the FFT wisdom
+// shows only where the FFT library measures its plans (FFTW), as the library says (fft_backend_measures).
+static const char* const kHelpDevices =
+    "usage: engine [options]\n"
+    "Opens the audio input and output, keeps them running, and serves the gateway, the recorder and scripts through\n"
+    "shared memory (notes/framework/interfaces.md). Ctrl+C stops it.\n"
+#if defined(_WIN32)
+    "  --capture-device D   capture endpoint: a word of its name or identifier, such as E2x2, or its index among\n"
+    "                       the active capture endpoints, from 0 (default: Windows' default endpoint)\n"
+    "  --render-device D    render endpoint, as --capture-device (default: Windows' default endpoint)\n"
+    "  --capture-shared     capture in shared mode, through Windows' audio engine beside other programs (default:\n"
+    "                       exclusive mode, the endpoint for the engine alone)\n"
+    "  --render-shared      render in shared mode, as --capture-shared\n"
+#elif defined(__ANDROID__)
+    "  --capture-device D   input device: a word of its name, its AAudio id, or its index in the device list, from\n"
+    "                       0 (default: the default input, which follows Android's routing); a program run from\n"
+    "                       adb's shell lists the default alone, since only the app can report the others\n"
+    "  --render-device D    output device, as --capture-device (default: the default output)\n"
+    "  --capture-shared     capture in AAudio's shared mode (default: exclusive mode, AAudio's MMAP path, which\n"
+    "                       falls back to shared mode where the phone does not grant it)\n"
+    "  --render-shared      render in AAudio's shared mode, as --capture-shared\n"
+#else
+    "  --capture-device D   capture PCM for exclusive mode: a word of a card PCM's identifier or name, such as E2x2\n"
+    "                       for hw:CARD=E2x2,DEV=0, or its index in the device list, from 0 (default: the first\n"
+    "                       card's PCM)\n"
+    "  --render-device D    render PCM, as --capture-device\n"
+    "  --capture-shared     capture through the PCM \"default\", which the sound server (PipeWire or PulseAudio)\n"
+    "                       usually serves, beside other programs (default: exclusive mode, a card's PCM for the\n"
+    "                       engine alone)\n"
+    "  --render-shared      render through the PCM \"default\", as --capture-shared\n"
+#endif
+    "  --capture-exclusive | --render-exclusive  exclusive mode again (the default; overrides a shared option)\n";
+
+static const char* const kHelpTiming =
+#if defined(_WIN32)
+    "  --rate HZ            the rate asked of an endpoint in exclusive mode, 8000 to 768000 (default: the\n"
+    "                       endpoint's mix rate, which Windows' sound settings set as its default format)\n"
+#elif defined(__ANDROID__)
+    "  --rate HZ            the rate asked of AAudio, 8000 to 768000 (default: the device's own)\n"
+#else
+    "  --rate HZ            the rate asked of the PCM, 8000 to 768000: exactly in exclusive mode, the nearest the\n"
+    "                       sound server takes in shared mode (default 48 kHz, or the nearest the PCM takes)\n"
+#endif
+    "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
+#if defined(_WIN32)
+    "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
+    "                       one thread, the input first when both are ready\n"
+#elif !defined(__ANDROID__)
+    "  --duplex             with --event and exclusive streams of one card's PCMs: serve the input and the output\n"
+    "                       in one thread, the input first when both are ready\n"
+#endif
+#if defined(SCM_ASIO)
+    "  --asio NAME          start with both streams on the ASIO driver NAME instead of WASAPI, with every channel\n"
+    "                       of it, the driver's callback feeding both (a page's device list names the drivers);\n"
+    "                       --rate sets its rate (default: the driver's); the device options and the modes do not\n"
+    "                       apply; a page's Settings can change it\n"
+    "  --asio-size N        frames per half of an ASIO driver's buffer (default: its preferred size)\n"
+#endif
+#if defined(_WIN32)
+    "  --buffer-ms B        buffer duration (default 200 ms timer-driven; event-driven, the device's period); a\n"
+    "                       page's Settings can change it for each direction\n"
+#else
+    "  --buffer-ms B        buffer duration timer-driven (default 200 ms); event-driven, the period, of which the\n"
+    "                       buffer holds four for an input and three for an output (default 10 ms); a page's\n"
+    "                       Settings can change it for each direction\n"
+#endif
+    "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
+    "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
+    "  --ring-seconds T     the length of the input's and the output's rings in shared memory, which the gateway\n"
+    "                       and the recorder read (default 10)\n"
+    "  --pilot-search-s S   FRA: a stepped run's and Align delay's pilot searched for over the streams' buffering\n"
+    "                       plus S seconds, as far as the input ring holds it after the pilot (default 0.5; a\n"
+    "                       smaller S searches 0.5); larger for a long path, such as through a wireless link\n"
+    "  --limit-dbfs L       output level limit (default 0 dBFS, full scale; lower it to protect a load)\n"
+    "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
+#if defined(_WIN32)
+    "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
+#elif defined(__ANDROID__)
+    "  --processing raw|default  the input's preset: unprocessed (raw, the default) or Android's for voice\n"
+    "                       recognition (default)\n"
+    "  --rt-priority P      SCHED_FIFO priority asked for the stream threads, 1 to 99 (default 80; 0: normal);\n"
+    "                       Android refuses it to a program's own threads, which then take niceness -19, its\n"
+    "                       urgent audio priority, and the engine says which they got\n"
+#else
+    "  --rt-priority P      SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal scheduling);\n"
+    "                       a refused priority leaves them at normal priority, and the engine says so\n"
+#endif
+    ;
+
+static const char* const kHelpWisdom =
+    "  --fftw-wisdom FILE|off  the file of FFTW's measured plans, which the launcher fills before it starts the\n"
+#if defined(_WIN32)
+    "                       engine and the gateway reads too (default: fftw-wisdom.txt in\n"
+    "                       %LOCALAPPDATA%\\soundcard-engine); a length it lacks is estimated; off: every plan\n"
+    "                       estimated, no file\n";
+#else
+    "                       engine and the gateway reads too (default: ~/.cache/soundcard-engine/fftw-wisdom.txt,\n"
+    "                       or under $XDG_CACHE_HOME when that is set); a length it lacks is estimated; off: every\n"
+    "                       plan estimated, no file\n";
+#endif
+
+static const char* const kHelpInstance =
+    "  --instance K         this engine's instance of the program, 1 to 100 (default 1); from 2 on its directory\n"
+#if defined(_WIN32)
+    "                       is Local\\scm-engine-K and its journal of the endpoints' enhancements\n"
+    "                       sysfx_journal-K.txt; the launcher sets it\n"
+#elif defined(__ANDROID__)
+    "                       is /scm-<uid>-engine-K, which a gateway's --instance K names\n"
+#else
+    "                       is /scm-<uid>-engine-K; the launcher sets it\n"
+#endif
+    "  --no-capture | --no-render  run without an input, or without an output (not both)\n"
+    "  --help, -h           this text\n"
+    "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
+    "override them.\n";
+
 static void usage() {
-    std::printf(
-        "usage: engine [options]\n"
-        "  --capture-device D   capture endpoint: its index from device_lister, or a word of its identifier or\n"
-        "                       name, such as E2x2 (default: the default endpoint)\n"
-        "  --render-device D    render endpoint, as --capture-device (default: the default endpoint)\n"
-        "  --capture-shared     capture in shared mode (default exclusive)\n"
-        "  --render-shared      render in shared mode (default exclusive)\n"
-        "  --capture-exclusive | --render-exclusive  exclusive mode again (the default; overrides a shared option)\n"
-        "  --rate HZ            the rate asked of an endpoint opened in exclusive mode, 8000 to 768000 (default: the\n"
-        "                       device's own, 48 kHz on Linux, Windows' mix rate on Windows)\n"
-        "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
-        "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
-        "                       one thread, the input first when both are ready (WASAPI; ALSA: PCMs of one card)\n"
-        "  --asio NAME          start with both streams on the ASIO driver NAME instead of WASAPI, with every channel\n"
-        "                       of it, the driver's callback feeding both (builds with ENGINE_WITH_ASIO; the device\n"
-        "                       list and asio_probe list the drivers); --rate sets its rate (default: the driver's);\n"
-        "                       the device options and the modes do not apply; a page's Settings can change it\n"
-        "  --asio-size N        frames per half of an ASIO driver's buffer (default: its preferred size)\n"
-        "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven); a page's\n"
-        "                       Settings can change it for each direction\n"
-        "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
-        "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
-        "  --ring-seconds T     ring length (default 10)\n"
-        "  --pilot-search-s S   FRA: a stepped run's and Align delay's pilot searched for over the streams' buffering\n"
-        "                       plus S seconds, as far as the input ring holds it after the pilot (default 0.5; a\n"
-        "                       smaller S searches 0.5); larger for a long path, such as through a wireless link\n"
-        "  --limit-dbfs L       output level limit (default 0 dBFS, full scale; lower it to protect a load)\n"
-        "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
-        "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
-        "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
-        "  --fftw-wisdom FILE|off  with FFTW: the file of the measured FFT plans, which the launcher fills before\n"
-        "                       it starts the engine and the gateway reads too (default\n"
-        "                       fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache on\n"
-        "                       Linux); a length it lacks is estimated; off: every plan estimated, no file\n"
-        "  --instance K         this engine's instance of the program, 1 to 100 (default 1); from 2 on its directory\n"
-        "                       is Local\\scm-engine-K on Windows or /scm-<uid>-engine-K on Linux, and on Windows its\n"
-        "                       journal of enhancements sysfx_journal-K.txt; the launcher sets it\n"
-        "  --no-capture | --no-render\n"
-        "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
-        "override them.\n");
+    std::fputs(kHelpDevices, stdout);
+    std::fputs(kHelpTiming, stdout);
+    if (fft_backend_measures()) std::fputs(kHelpWisdom, stdout);
+    std::fputs(kHelpInstance, stdout);
 }
 
 // A device option's value: an index among the direction's endpoints (a whole number), or else a word that an
@@ -321,7 +404,10 @@ static bool parse(int argc, char** argv, Options* o) {
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         bool has_value = i + 1 < argc;
-        if (!std::strcmp(a, "--help")) return false;
+        if (!std::strcmp(a, "--help") || !std::strcmp(a, "-h")) {
+            o->help = true;
+            return false;
+        }
         else if (!std::strcmp(a, "--capture-shared")) o->capture_share = SHARE_SHARED;
         else if (!std::strcmp(a, "--render-shared")) o->render_share = SHARE_SHARED;
         else if (!std::strcmp(a, "--capture-exclusive")) o->capture_share = SHARE_EXCLUSIVE;
@@ -1120,7 +1206,7 @@ int main(int argc, char** argv) {
     Options o;
     if (!parse(static_cast<int>(args.size()), args.data(), &o)) {
         usage();
-        return 2;
+        return o.help ? 0 : 2;
     }
     if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
     // The instance names the directory and the journal before either is touched (framework_plan.md, Section 148).

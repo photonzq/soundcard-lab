@@ -150,6 +150,63 @@ static int usage_error(const std::string& err) {
     return 2;
 }
 
+// The help (--help or -h): the usage lines that an error prints too, then what each option does, with this system's
+// folders (framework_plan.md, Section 179; gateway/recorder/recording_guide.md, Table 1).
+static void print_help() {
+    std::fputs(
+        "usage: recorder [--streams STREAMS] [--seconds SECONDS] [--pre PRE] [--dir DIR] [--name NAME]\n"
+        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+        "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "       recorder --stop PID\n"
+        "       recorder --disarm PID\n"
+        "       recorder --export SIDECAR [--format {auto,wav,rf64}] [--out OUT]\n\n"
+        "Records the engine's input, output or both into three files per stream: NAME_<stream>.f32 (the\n"
+        "samples), NAME_<stream>.blocks (block records) and NAME_<stream>.json (the sidecar); its guide is\n"
+        "gateway/recorder/recording_guide.md in the sources.\n"
+        "  --streams STREAMS    input, output, filtered (the input after the input filter), or several\n"
+        "                       separated by commas, such as input,output (default input)\n"
+        "  --seconds SECONDS    the length; without it the recording runs until it is stopped\n"
+        "  --pre PRE            seconds before now to start from, as far as the engine's ring holds them\n"
+        "                       (default 0)\n",
+        stdout);
+    static const char* const folders =
+#if defined(_WIN32)
+        "  --dir DIR            the folder of the files (default: soundcard-recordings in %USERPROFILE%)\n";
+#else
+        "  --dir DIR            the folder of the files (default: ~/soundcard-recordings)\n";
+#endif
+    std::fputs(folders, stdout);
+    std::fputs(
+        "  --name NAME          the files' name (default rec- and the local date and time; armed: rec)\n"
+        "  --queue-seconds Q    seconds of audio the queue in memory may hold while the disk is slow\n"
+        "                       (default 60)\n"
+        "  --poll-ms P          the interval at which the recorder copies new frames (default 30)\n"
+        "  --trigger once|repeat  armed on the engine's recording trigger, which a page sets: each event from\n"
+        "                       PRE seconds before its first trigger to POST seconds after its last, into\n"
+        "                       PREFIX-YYYYMMDD-HHMMSS-N_<stream>.*, once or repeatedly\n"
+        "  --post POST          with --trigger: the seconds recorded after an event's last trigger\n"
+        "  --stop PID           stop the recorder PID; a recording also stops on Ctrl+C, on a file NAME.stop\n"
+        "                       in its folder, and when the engine stops\n"
+        "  --disarm PID         an armed recorder PID starts no new event and lets one that runs finish (so\n"
+        "                       does a file NAME.disarm in its folder)\n"
+        "  --export SIDECAR     write a recording's samples (SIDECAR: its NAME_<stream>.json) beside them as\n"
+        "                       WAV (32-bit float), or as RF64 past WAV's size limit\n"
+        "  --format {auto,wav,rf64}  the export's format (default auto: WAV, RF64 when WAV cannot hold it)\n"
+        "  --out OUT            the export's file (default: beside the recording)\n"
+        "  --help, -h           this text\n",
+        stdout);
+    static const char* const status =
+#if defined(_WIN32)
+        "While it records, NAME.status.json in its folder and PID.json in %LOCALAPPDATA%\\soundcard-recorder hold its\n"
+        "status, so that a gateway finds it.\n";
+#else
+        "While it records, NAME.status.json in its folder and PID.json in soundcard-recorder under $XDG_RUNTIME_DIR\n"
+        "(else ~/.local/state) hold its status, so that a gateway finds it.\n";
+#endif
+    std::fputs(status, stdout);
+}
+
 // A float option (argparse's type=float); false with argparse's message.
 static bool float_opt(Option* o, double* out, std::string* err) {
     if (!o->seen) return true;
@@ -1211,7 +1268,7 @@ int main(int argc, char** argv) {
     std::string err;
     for (const std::string& a : args)
         if (a == "-h" || a == "--help") {
-            usage_error("help asked for");
+            print_help();
             return 0;
         }
     if (!parse_args(args, &opts, &positional, &err)) return usage_error(err);

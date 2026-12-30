@@ -95,21 +95,36 @@ static void say(const char* fmt, const char* a = "", const char* b = "") {
     std::fflush(stdout);
 }
 
+// The help (--help or -h; an option the launcher does not take prints it too, with exit code 2): what applies on this
+// system (framework_plan.md, Section 179). The launcher is built for Windows and Linux.
 #ifdef _WIN32
-static const char* const kNoBrowserHelp = "  --no-browser      do not open the page\n";
+static const char* const kHelpIntro =
+    "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin\\, and the page\n"
+    "in the default browser. Ctrl+C, closing this window, or Shut down in the pages' Settings stops both.\n\n";
+static const char* const kHelpShared =
+    "  --shared          the input and the output in shared mode, through Windows' audio engine, so that other\n"
+    "                    programs keep using them\n"
+    "  --no-browser      do not open the page\n"
+    "  --engine-arg ARG  one more option for the engine (repeat it; `bin\\engine --help` lists them)\n";
 #else
-static const char* const kNoBrowserHelp =  // Linux: opened only in a desktop session (framework_plan.md, Section 141)
+static const char* const kHelpIntro =
+    "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
+    "in the default browser. Ctrl+C, SIGINT or SIGTERM to the launcher, or Shut down in the pages' Settings stops\n"
+    "both; closing the terminal or ending the SSH session leaves both running.\n\n";
+static const char* const kHelpShared =  // the page opened only in a desktop session (framework_plan.md, Section 141)
+    "  --shared          the input and the output through the PCM \"default\", which the sound server (PipeWire or\n"
+    "                    PulseAudio) usually serves, so that other programs keep using the card\n"
     "  --no-browser      do not open the page; it is opened only in a desktop session (DISPLAY or\n"
-    "                    WAYLAND_DISPLAY set), and elsewhere the launcher prints its address\n";
+    "                    WAYLAND_DISPLAY set), and elsewhere the launcher prints its address\n"
+    "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n";
 #endif
 
 static void usage() {
-    std::printf(
-        "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
-        "in the default browser. Ctrl+C, or Shut down in the pages' Settings, stops both; so does closing this\n"
-        "window on Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
+    std::fputs(kHelpIntro, stdout);
+    std::fputs(
         "usage: soundcardlab [--port 8765] [--port-tries 16] [--local-only | --host 0.0.0.0] [--ipv6] [--shared]\n"
-        "                    [--no-browser] [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n\n"
+        "                    [--no-browser] [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n"
+        "                    [--measure-fft] [--version]\n\n"
         "  --port N          the gateway's first port; the page is http://127.0.0.1:N/ on this computer, or on the\n"
         "                    next free port when another program holds N\n"
         "  --port-tries T    the ports tried from N, 1 to 100 (default 16), and as many copies of the program: each\n"
@@ -123,14 +138,15 @@ static void usage() {
         "                    or with --local-only also http://[::1]:N/\n"
         "  --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as\n"
         "                    \"soundcardlab on HOST\", so that http://HOST.local:N/ opens the page\n"
-        "  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)\n"
-        "  --shared          the input and the output in shared mode, so that other programs keep using them\n");
-    std::printf("%s", kNoBrowserHelp);
-    std::printf(
-        "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n"
+        "  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)\n",
+        stdout);
+    std::fputs(kHelpShared, stdout);
+    std::fputs(
         "  --measure-fft     measure the FFT plans this computer lacks, as each start does before the engine\n"
         "                    starts, and end without starting anything\n"
-        "  --version         the version of this package\n");
+        "  --version         the version of this package\n"
+        "  --help, -h        this text\n",
+        stdout);
 }
 
 static int parse(int argc, char** argv, Options* o) {

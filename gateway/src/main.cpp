@@ -134,6 +134,84 @@ extern "C" void scm_gateway_announce_outcome(int kind, const char* got, const ch
 #endif
 #endif
 
+// The help (--help or -h; an option the gateway does not take prints it too, with exit code 2): the options that apply
+// on this system, in its terms (framework_plan.md, Section 179). The option of the FFT wisdom shows only where the FFT
+// library measures its plans (FFTW), as the library says (fft_backend_measures).
+static void print_help() {
+    std::fputs(
+        "Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).\n\n"
+        "usage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16] [--instance 1]\n"
+        "               [--fps 30] [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR]\n",
+        stdout);
+    std::fputs(fft_backend_measures() ? "               [--fftw-wisdom FILE|off] [--no-mdns] [--mdns-name NAME]\n\n"
+                                      : "               [--no-mdns] [--mdns-name NAME]\n\n",
+               stdout);
+    static const char* const network =
+#if defined(__ANDROID__)
+        "  --local-only         the page on this phone only (--host 127.0.0.1)\n"
+#else
+        "  --local-only         the page on this computer only (--host 127.0.0.1)\n"
+#endif
+        "  --host H             the address to listen on (default 0.0.0.0: every network interface); an IPv6\n"
+        "                       address listens on IPv6, :: on every interface over IPv6 and IPv4\n"
+        "  --ipv6               IPv6 as well as IPv4 (IPv4 alone without it): every interface, or with --local-only\n"
+        "                       ::1 too\n"
+        "  --port N             the first port tried (default 8765)\n"
+        "  --port-tries T       the ports tried from --port while another program holds one, 1 to 100 (default 16;\n"
+        "                       1: that port or none)\n"
+        "  --instance K         serve the engine of instance K, 1 to 100 (default 1), whose directory from 2 on is\n"
+#if defined(_WIN32)
+        "                       Local\\scm-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's; the launcher sets it and --port-tries (framework_plan.md, Section 148)\n"
+#elif defined(__ANDROID__)
+        "                       /scm-<uid>-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's (framework_plan.md, Section 148)\n"
+#else
+        "                       /scm-<uid>-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's; the launcher sets it and --port-tries (framework_plan.md, Section 148)\n"
+#endif
+        "  --fps F              the gateway's passes per second, each sending the pages what is new (default 30)\n"
+        "  --persist-rate R     the persistence pictures per second asked of the engine, 0.5 to 100 (default 10); a\n"
+        "                       page gets at most one per pass\n"
+        "  --series-age S       the seconds a time series (the spectrogram's rows, the lock-in stream, the\n"
+        "                       meters) may wait for a slow page before it is dropped, 0 (no limit) to 3600\n"
+        "                       (default 2)\n"
+        "  --tcp-unsent B       the bytes a page's socket may hold unsent, 0 (the system's own) to 16777216 (default\n"
+        "                       131072)\n"
+        "  --web DIR            the pages (default: web/ beside the program, or one folder up)\n";
+    std::fputs(network, stdout);
+    if (fft_backend_measures()) {
+        static const char* const wisdom =
+            "  --fftw-wisdom FILE|off  the file of FFTW's measured plans, which the launcher fills and the gateway\n"
+#if defined(_WIN32)
+            "                       only reads (default: the engine's, fftw-wisdom.txt in\n"
+            "                       %LOCALAPPDATA%\\soundcard-engine); off: every plan estimated\n";
+#else
+            "                       only reads (default: the engine's, ~/.cache/soundcard-engine/fftw-wisdom.txt, or\n"
+            "                       under $XDG_CACHE_HOME when that is set); off: every plan estimated\n";
+#endif
+        std::fputs(wisdom, stdout);
+    }
+    static const char* const mdns =
+#if defined(__ANDROID__)
+        "  --no-mdns            no announcement; by default the app announces the gateway it runs by mDNS (Android's\n"
+        "                       NsdManager) as \"soundcardlab on NAME\", NAME being the phone's name; a gateway run\n"
+        "                       from adb's shell has no app to announce it, and says so\n"
+        "  --mdns-name NAME     the name the app announces instead (at most 63 bytes, no dot or backslash)\n"
+        "  --help, -h           this text\n"
+        "The gateway asks no password: every device on the networks it listens on can open the page and control the\n"
+        "instrument.\n";
+#else
+        "  --no-mdns            no announcement; by default the gateway announces itself on the network by mDNS as\n"
+        "                       \"soundcardlab on HOST\" (_http._tcp), so that http://HOST.local:PORT/ opens the page\n"
+        "  --mdns-name NAME     the name it announces instead (at most 63 bytes, no dot or backslash)\n"
+        "  --help, -h           this text\n"
+        "The gateway asks no password: every device on the networks it listens on can open the page and control the\n"
+        "instrument.\n";
+#endif
+    std::fputs(mdns, stdout);
+}
+
 // The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
 // program as scm_gateway_main on a thread of the gateway's own process (framework_plan.md, Section 159.10); everywhere
 // else, the program from adb's shell on Android included, it is main as before.
@@ -200,29 +278,7 @@ int main(int argc, char** argv) {
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
         else if (a == "--fftw-wisdom" && i + 1 < argc) fftw_wisdom = argv[++i];
         else {
-            std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] "
-                        "[--port-tries 16] [--instance 1]\n"
-                        "               [--fps 30] [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] "
-                        "[--web DIR]\n"
-                        "               [--fftw-wisdom FILE|off] [--no-mdns] [--mdns-name NAME]\n"
-                        "A port that another program holds moves the gateway on to the next, up to --port-tries ports "
-                        "from\n--port (1 to 100; 1: that port or none). --instance K (1 to 100) serves the engine of "
-                        "instance K, whose\ndirectory is Local\\scm-engine-K or /scm-<uid>-engine-K from 2 on, and "
-                        "keeps its lock-in history and\nMeters log in subfolders K of the data folder's; the launcher "
-                        "sets both (framework_plan.md, Section 148).\n"
-                        "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
-                        "device on\nthose networks can open the page and control the instrument; --local-only "
-                        "(--host 127.0.0.1) keeps it\nto this computer. It listens on IPv4 alone unless asked: --ipv6 "
-                        "adds IPv6, on every interface (one socket\nfor both) or with --local-only on ::1 too; --host "
-                        "also takes an IPv6 address (:: is every interface, on both).\nOn the network the gateway announces "
-                        "itself by mDNS as \"soundcardlab on HOST\" (_http._tcp), so that\nhttp://HOST.local:PORT/ "
-                        "opens the page; --mdns-name sets the name (at most 63 bytes), --no-mdns switches it\noff.\n"
-                        "Without --web the pages are taken from web/ "
-                        "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file of measured "
-                        "FFT plans, which the launcher fills and the gateway only\nreads (default the engine's: "
-                        "fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); "
-                        "off estimates every plan (engine/src/fft.h).\n");
+            print_help();
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
