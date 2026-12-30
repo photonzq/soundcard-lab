@@ -45041,6 +45041,13 @@ flag `USER_FIXED` in the permission's state (section "Inspect denial status when
 Suggested: P1, since it is right whatever Android did and needs no inference; a user who pressed Start wants the
 microphone, and the line names the one place where it can still be allowed. Nothing is changed yet.
 
+**The user chose P1, as built.** `onRequestPermissionsResult` now says, after a refused microphone: "The engine needs
+the microphone. Press Start to be asked again; if Android shows no question (it stops asking after two refusals), allow
+the microphone in Android's settings for this app: Apps, Soundcard Lab Engine, Permissions, Microphone." The app's
+name in it is the manifest's label. Nothing else changed: a refusal still starts nothing, and a grant still goes on to
+`startPrograms`. The app's Java compiles against API 36's `android.jar` as `build_apk.sh` compiles it, with no new
+warning; no APK was built and nothing was run on the phone.
+
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 
 Section 30.3 put off the one path shorter than the pass-through's design in the render thread, the full-duplex callback

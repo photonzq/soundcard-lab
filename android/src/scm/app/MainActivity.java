@@ -637,9 +637,13 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         if (request != PERMISSION_REQUEST) return;
-        // Start goes on with the microphone, whatever the answer about the notifications
+        // Start goes on with the microphone, whatever the answer about the notifications. A refusal: Android stops
+        // showing the question after two refusals and answers at once (Section 159.57), so the line says what is true
+        // either way and names the one place where the microphone can then be allowed.
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startPrograms();
-        else say("The engine needs the microphone; Start asks for it again.");
+        else say("The engine needs the microphone. Press Start to be asked again; if Android shows no question (it "
+                 + "stops asking after two refusals), allow the microphone in Android's settings for this app: Apps, "
+                 + "Soundcard Lab Engine, Permissions, Microphone.");
     }
 
     private void startPrograms() {
