@@ -13,6 +13,9 @@
 // line while it is dragged, the height on release, kept as scm-ui:<page>:upper-height, a double click or Home for the
 // panel's own height, the arrow keys up and down by 16 px; the panel keeps at least UPPER_MIN px and the plots at
 // least LOWER_MIN px.
+//
+// Each plot of the plots' column gets a separator under it that sets that plot's height alone, the column scrolling
+// when the plots no longer fit (the plots' heights below; interfaces.md, Section 9.5, item 7).
 (() => {
     "use strict";
     const main = document.querySelector("body > main") || document.querySelector("main");
@@ -127,6 +130,156 @@
             }
         });
     });
+
+    // ---- the plots' heights ---------------------------------------------------------------------------------------
+    // Under each plot of the column (a plot panel, or a row that holds plot panels side by side: the Generator page's
+    // preview, the Lock-in page's time plot with its X-Y plot) a separator across the column, in its 6 px gap
+    // (interfaces.md, Section 9.5, item 7). The user's choices: on every page; each plot keeps its least height, 170 px
+    // of plot (style.css, .plot); a drag changes the plot dragged alone, and the column's scrolling takes what no
+    // longer fits. So that it changes that plot alone, every other plot shown that has no height of its own yet keeps
+    // the height it has at that moment. A guide line while it is dragged, the height on release, kept per page as
+    // scm-ui:<page>:plot-heights (the plot's id, or its place in the column); a double click or Home gives every plot
+    // of the column the page's own height again; the arrow keys up and down by 16 px. The separator hides with its plot
+    // (a panel hidden until a result needs it), beside a minimized one, and while a plot is maximized (style.css).
+    const PLOT_MIN = 170;
+    const isPlot = e => e.classList.contains("panel") && e.classList.contains("plot");
+    const items = [...plots.children].filter(e => isPlot(e) || e.querySelector(".panel.plot"));
+    if (items.length) {
+        const hKey = `scm-ui:${here}:plot-heights`;
+        const keyOf = n => items[n].id || `n${n}`;
+        let heights = {};
+        try { heights = JSON.parse((store && store.getItem(hKey)) || "{}") || {}; } catch { heights = {}; }
+        const shown = item => !item.hidden && !item.classList.contains("minimized") &&
+            getComputedStyle(item).display !== "none";
+        // What a box's padding and border add to the height its CSS sizes give (its min-height, its flex basis): the
+        // heights here are the boxes' outer heights, as getBoundingClientRect gives them.
+        const px = v => parseFloat(v) || 0;
+        const boxExtra = cs => cs.boxSizing === "border-box" ? 0 :
+            px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+        // A plot panel's own least height: its CSS min-height (170 px of plot, more where a page asks it), with its
+        // padding and border.
+        const ownLeast = d => {
+            const cs = getComputedStyle(d);
+            return Math.max(PLOT_MIN, px(cs.minHeight)) + boxExtra(cs);
+        };
+        // An item's least height: each of its plots at its own least, with what lies above and below that plot in the
+        // item as it is now (a heading panel over the Lock-in page's X-Y plot).
+        const least = item => {
+            const h = item.getBoundingClientRect().height;
+            const panels = isPlot(item) ? [item] : [...item.querySelectorAll(".panel.plot")];
+            return Math.ceil(panels.reduce((m, d) => Math.max(m, h - d.getBoundingClientRect().height + ownLeast(d)),
+                                           PLOT_MIN));
+        };
+        const most = () => 4 * window.innerHeight;  // so that a held arrow key cannot run a plot away
+        const clampH = (h, lo) => Math.min(Math.max(lo, most()), Math.max(lo, h));
+        const seps = [];
+        const put = () => items.forEach((item, n) => {
+            const h = heights[keyOf(n)];
+            if (h > 0) {
+                item.dataset.plotH = String(h);  // the outer height; the flex basis is the box's own (style.css)
+                item.style.setProperty("--plot-h", `${Math.max(0, h - boxExtra(getComputedStyle(item)))}px`);
+            } else {
+                delete item.dataset.plotH;
+                item.style.removeProperty("--plot-h");
+            }
+        });
+        const sync = () => {
+            const maxed = plots.classList.contains("maximized");
+            items.forEach((item, n) => {
+                const sep = seps[n];
+                const hide = maxed || !shown(item);
+                if (sep.hidden !== hide) sep.hidden = hide;
+                if (!hide) sep.setAttribute("aria-valuenow", String(Math.round(item.getBoundingClientRect().height)));
+            });
+        };
+        const save = () => {
+            if (!store) return;
+            if (Object.keys(heights).length) store.setItem(hKey, JSON.stringify(heights)); else store.removeItem(hKey);
+        };
+        const choose = (n, h) => {
+            // the other plots shown keep the heights they have now, measured before this one changes
+            items.forEach((o, m) => {
+                if (m !== n && !(heights[keyOf(m)] > 0) && shown(o)) {
+                    heights[keyOf(m)] = Math.round(o.getBoundingClientRect().height);
+                }
+            });
+            heights[keyOf(n)] = Math.round(h);
+            put();
+            save();
+            sync();
+        };
+        const reset = () => {
+            heights = {};
+            put();
+            save();
+            sync();
+        };
+
+        items.forEach((item, n) => {
+            const sep = document.createElement("div");
+            sep.className = "plot-sizer";
+            sep.setAttribute("role", "separator");
+            sep.setAttribute("aria-orientation", "horizontal");
+            sep.setAttribute("aria-label", "Plot height");
+            sep.tabIndex = 0;
+            sep.title = "Drag to change this plot's height; double-click for the page's own heights";
+            item.after(sep);
+            seps.push(sep);
+            sep.addEventListener("pointerdown", e => {
+                if (e.button !== 0 || sep.hidden) return;
+                e.preventDefault();
+                sep.setPointerCapture(e.pointerId);
+                sep.focus();
+                const box = item.getBoundingClientRect(), area = plots.getBoundingClientRect(), y0 = e.clientY;
+                const lo = least(item);
+                const guide = document.createElement("div");
+                guide.className = "splitter-guide splitter-guide-h";
+                guide.style.left = `${area.left}px`;
+                guide.style.width = `${area.width}px`;
+                guide.style.top = "0px";
+                let height = box.height;
+                // the guide at the plot's lower edge plus half the gap, where the separator's line is
+                const place = () => { guide.style.transform = `translateY(${Math.round(box.top + height + 2)}px)`; };
+                place();
+                document.body.appendChild(guide);
+                document.body.classList.add("splitter-dragging-h");
+                const move = ev => {
+                    height = clampH(box.height + ev.clientY - y0, lo);
+                    place();
+                };
+                const end = keep => {
+                    sep.removeEventListener("pointermove", move);
+                    sep.removeEventListener("pointerup", up);
+                    sep.removeEventListener("pointercancel", cancel);
+                    guide.remove();
+                    document.body.classList.remove("splitter-dragging-h");
+                    if (keep && Math.abs(height - box.height) >= 1) choose(n, height);
+                };
+                const up = () => end(true), cancel = () => end(false);
+                sep.addEventListener("pointermove", move);
+                sep.addEventListener("pointerup", up);
+                sep.addEventListener("pointercancel", cancel);
+            });
+            sep.addEventListener("dblclick", reset);
+            sep.addEventListener("keydown", e => {
+                if (sep.hidden) return;
+                const towards = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+                if (towards) {
+                    e.preventDefault();
+                    choose(n, clampH(item.getBoundingClientRect().height + towards * STEP, least(item)));
+                } else if (e.key === "Home") {
+                    e.preventDefault();
+                    reset();
+                }
+            });
+        });
+        put();
+        sync();
+        // a panel shown, hidden, minimized or maximized: its separator follows
+        const watch = new MutationObserver(sync);
+        items.forEach(item => watch.observe(item, {attributes: true, attributeFilter: ["hidden", "class", "style"]}));
+        watch.observe(plots, {attributes: true, attributeFilter: ["class"]});
+    }
 
     // ---- a panel above the plots ----------------------------------------------------------------------------------
     const upper = [...main.children].find(e => e.classList.contains("upper-panel"));

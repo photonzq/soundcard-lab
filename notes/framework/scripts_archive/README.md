@@ -4049,3 +4049,9 @@ script, the numbers computed for the chapters, and their commits.
 | `package_size/section178.md` | The text of plan Section 178 as appended. | Historical |
 | `package_size/commit_section178.py` | Section 178, these rows and the git-ignore line, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `package_size/commit_section178_text.py` | Plan Section 178 replaced by `section178.md`, for edits of its text that add no numbered item, committed through a private index from HEAD's text with a message file; adds this row once. Arguments: `prepare MSG`, `finish MSG`. Run from the repository's root. | Historical |
+
+## The plots' heights (`plot_heights/`, interfaces.md, Section 9.5, item 7)
+
+| Script | What it does | Output |
+|---|---|---|
+| `plot_heights/plot_heights_check.py` | The separators under the plots on every page that has them, in a headless Edge with the pages served from disk on random free ports: one under each plot shown and none under a hidden one, a drag that changes the plot dragged alone (only the guide line moving while it is held), the heights kept across a reload, the least height, the column's scrolling, the arrow key, Home and the double click, and on the main page the minimized and maximized plots. Arguments: the repository root, and a folder for a screenshot of the main page. | Check output; the screenshot when asked |

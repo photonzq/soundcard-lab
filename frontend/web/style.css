@@ -332,6 +332,33 @@ body.splitter-dragging { cursor: col-resize; -webkit-user-select: none; user-sel
 }
 .splitter-guide.splitter-guide-h { height: 2px; }
 body.splitter-dragging-h { cursor: row-resize; -webkit-user-select: none; user-select: none; }
+/* The separator under each plot of the plots' column (splitter.js, the plots' heights; interfaces.md, Section 9.5,
+   item 7): the same look in the column's 6 px gap. A plot given a height keeps it (--plot-h, its least height checked
+   by splitter.js) over the page's own flex rule, inline ones included (the Lock-in page's row), and the column scrolls
+   when the plots no longer fit; a minimized plot is its heading only and a maximized one fills the column, as before;
+   no separator shows while a plot is maximized. */
+.plot-sizer {
+    flex: none;
+    height: 6px;
+    margin: -6px 0;
+    position: relative;
+    cursor: row-resize;
+    touch-action: none;
+    outline: none;
+}
+.plot-sizer::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 0;
+    right: 0;
+    height: 2px;
+}
+.plot-sizer:hover::after, .plot-sizer:focus-visible::after { background: var(--accent-fill); }
+.plots > [data-plot-h] { flex: 0 0 var(--plot-h) !important; }
+.plots > [data-plot-h].minimized { flex: none !important; }
+.plots.maximized > [data-plot-h].maxed { flex: 1 1 0 !important; }
+.plots.maximized > .plot-sizer { display: none; }
 
 /* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
 .msg-line {

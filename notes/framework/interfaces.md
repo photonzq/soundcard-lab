@@ -2574,9 +2574,26 @@ page, whose block diagram stands in a panel above its plots (Section 8.1), has o
    `scm-ui:<page>:upper-height`, a double click or Home for the panel's own height, the arrow keys up and down by
    16 px; the panel keeps at least 120 px and the plots at least 240 px. Its role is `separator`, horizontal, with
    the panel's height as `aria-valuenow`.
+7. **The plots' heights.** The user asked for the plots' heights to be adjustable on every page: each plot keeps at
+   least its 170 px of plot, a drag changes the plot dragged alone, and the plots' column scrolls when the plots no
+   longer fit, as it does when they cannot shrink further. Under each plot of the column (a plot panel, or a row that
+   holds plot panels side by side: the Generator page's preview, the Lock-in page's time plot with its X-Y plot) lies
+   a separator across the column, class `plot-sizer`, in its 6 px gap, with the row-resize cursor. While it is dragged
+   only the guide line moves; on release the plot takes the height chosen, at least its least height (its plots'
+   170 px, or the larger `min-height` a page gives a panel, with what lies above and below them in the plot) and at
+   most four times the window's height. So that the drag changes that plot alone, every other plot shown that has no
+   height of its own yet keeps the height it has at that moment; below plots that no longer fill the column there is
+   room. The heights are kept per page in the browser's storage (`scm-ui:<page>:plot-heights`, by the panel's id, or
+   its place in the column); a double click on any of the column's separators, or Home while one has the focus, gives
+   every plot of the column the page's own height again; the arrow keys up and down change the plot by 16 px. A
+   separator hides with its plot (a panel hidden until a result needs it, as most of the FRA page's), beside a
+   minimized plot, and all of them while a plot is maximized; a minimized plot is its heading only and gets its height
+   back when it opens, and a maximized one fills the column. Its role is `separator`, horizontal, with the plot's
+   height as `aria-valuenow`. The X-Y and waterfall windows, whose single plot takes the window's height, have none.
 
 `splitter_check.py` (`scripts_archive/splitter`) checks it in a headless Edge with the pages served from disk, the
-Generator page's separator across the page included.
+Generator page's separator across the page included; `plot_heights_check.py` (`scripts_archive/plot_heights`) checks
+the plots' heights (item 7) the same way on every page that has them.
 
 ### 9.6 Clipped text shown whole on hover
 
