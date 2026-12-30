@@ -5,13 +5,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
 
 #include "app_recorder.h"
+#include "file_io.h"  // fopen_path
 #include "gw.h"
 #include "main_page.h"
 #include "modules.h"
@@ -608,11 +607,12 @@ bool child_running(void* process, uint32_t* code) {
 // Why a recorder that did not register ended: rec_log_reason of its log's last 16 KiB, which hold a crash report whole
 // (its first line names the crash; the stack follows it in the log).
 std::string log_tail(const Job& job) {
-    std::ifstream in(fs_path(path_join(job.folder, job.log)), std::ios::binary | std::ios::ate);
+    FilePtr in(fopen_path(fs_path(path_join(job.folder, job.log)), "rb"));
     if (!in) return "";
-    const auto end = static_cast<std::streamoff>(in.tellg());
-    in.seekg(std::max<std::streamoff>(0, end - 16384));
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // from 16 KiB before the end; a shorter log cannot be sought there, and is read from its start
+    if (std::fseek(in.get(), -16384, SEEK_END) != 0) std::rewind(in.get());
+    std::string text(16384, '\0');
+    text.resize(std::fread(text.data(), 1, text.size(), in.get()));
     return rec_log_reason(text);
 }
 

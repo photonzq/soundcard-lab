@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <array>
-#include <fstream>
 
 #include "civetweb.h"
+#include "file_io.h"  // fopen_path
 
 namespace {
 void le(std::string& out, uint64_t n, unsigned bytes) {
@@ -67,13 +67,13 @@ void recording_zip(mg_connection* conn, const std::string& name, const std::vect
     std::string central;
     uint64_t offset = 0;
     for (const auto& f : files) {
-        std::ifstream in(f.path, std::ios::binary);
+        FilePtr in(fopen_path(f.path, "rb"));
         const auto head = zip_headers(f, false, 0, 0);
         if (!in || !send(conn, head)) return;
         uint32_t crc = 0xffffffff;
         for (uint64_t left = f.bytes; left > 0;) {
             const auto n = static_cast<size_t>(std::min<uint64_t>(left, buffer.size()));
-            if (!in.read(buffer.data(), static_cast<std::streamsize>(n)) ||
+            if (std::fread(buffer.data(), 1, n, in.get()) != n ||
                 mg_write(conn, buffer.data(), n) != static_cast<int>(n)) return;
             crc = crc32(crc, buffer.data(), n);
             left -= n;

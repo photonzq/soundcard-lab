@@ -4,12 +4,12 @@
 #ifdef GATEWAY_HAS_HDF5
 #include <algorithm>
 #include <cstddef>
-#include <fstream>
 #include <mutex>
 #include <vector>
 #include <hdf5.h>
 
 #include "block_log.h"
+#include "file_io.h"  // fopen_path
 
 namespace {
 
@@ -40,14 +40,15 @@ bool copy_dataset(hid_t data, hid_t space, hid_t type, const std::string& source
                   hsize_t frames, hsize_t channels, size_t frame_bytes) {
     if (frames == 0) return true;
     if (source.empty()) return false;
-    std::ifstream in(fs_path(source), std::ios::binary);
+    FilePtr in(fopen_path(fs_path(source), "rb"));
     if (!in) return false;
     const auto count = std::max<hsize_t>(1, (4 * 1024 * 1024) / frame_bytes);
     std::vector<char> buffer(static_cast<size_t>(std::min(count, frames)) * frame_bytes);
     for (hsize_t first = 0; first < frames;) {
         const hsize_t n = std::min(count, frames - first);
         const hsize_t span[] = {n, channels}, offset[] = {first, 0};
-        if (!in.read(buffer.data(), static_cast<std::streamsize>(n * frame_bytes)) ||
+        if (std::fread(buffer.data(), 1, static_cast<size_t>(n) * frame_bytes, in.get()) !=
+                static_cast<size_t>(n) * frame_bytes ||
             H5Sselect_hyperslab(space, H5S_SELECT_SET, offset, nullptr, span, nullptr) < 0) return false;
         const H5Handle mem{H5Screate_simple(rank, span, nullptr), H5Sclose};
         if (!mem.valid() || H5Dwrite(data, type, mem.id, space, H5P_DEFAULT, buffer.data()) < 0) return false;

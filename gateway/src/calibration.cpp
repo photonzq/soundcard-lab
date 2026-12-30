@@ -12,16 +12,15 @@
 #include <mutex>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <map>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include "civetweb.h"
 #include "csv_time.h"
 #include "defaults.h"
+#include "file_io.h"  // read_whole_file, write_whole_file
 #include "file_time.h"
 #include "fra.h"
 #include "generator.h"
@@ -849,22 +848,12 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
     return true;
 }
 
-bool read_file_text(const fs::path& p, std::string* out) {
-    std::ifstream ifs(p, std::ios::binary);
-    if (!ifs) return false;
-    std::ostringstream ss;
-    ss << ifs.rdbuf();
-    *out = ss.str();
-    return true;
-}
+bool read_file_text(const fs::path& p, std::string* out) { return read_whole_file(p, out); }
 
 bool write_file_text(const fs::path& p, const std::string& text) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
-    if (!ofs) return false;
-    ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return ofs.good();
+    return write_whole_file(p, text);
 }
 
 void restore_eq_from_cal() {

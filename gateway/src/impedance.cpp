@@ -26,12 +26,11 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <limits>
-#include <sstream>
 
 #include "civetweb.h"
 #include "csv_time.h"
+#include "file_io.h"  // read_whole_file, write_whole_file
 #include "file_time.h"
 #include "files.h"
 #include "gw.h"
@@ -761,23 +760,17 @@ static bool set_path(const std::string& name, std::string* path) {
 // The file errors name the file, never its whole path, the system's error number or a library's text (ui_audit.md,
 // IMP-28): the sets' folder is the data folder's impedance_sets.
 static bool read_file(const std::string& path, std::string* out) {
-    std::ifstream in(fs_path(path), std::ios::binary);
-    if (!in) return fail("the file " + path_name(path) + " could not be read");
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    *out = ss.str();
+    if (!read_whole_file(fs_path(path), out)) return fail("the file " + path_name(path) + " could not be read");
     return true;
 }
 
 static bool write_text(const std::string& path, const std::string& text) {
     std::error_code ec;
     std::filesystem::create_directories(fs_path(path).parent_path(), ec);
-    std::ofstream out(fs_path(path), std::ios::binary | std::ios::trunc);
-    if (!out) return fail("the file " + path_name(path) + " could not be written in the data folder");
-    out << text;
-    out.close();
-    if (!out) return fail("the file " + path_name(path) + " could not be written in full");
-    return true;
+    bool opened = false;
+    if (write_whole_file(fs_path(path), text, &opened)) return true;
+    if (!opened) return fail("the file " + path_name(path) + " could not be written in the data folder");
+    return fail("the file " + path_name(path) + " could not be written in full");
 }
 
 #ifdef _WIN32
@@ -825,11 +818,8 @@ static void list_sets() {
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* out = yyjson_mut_arr(d);
     for (const std::filesystem::path& p : files) {
-        std::ifstream in(p, std::ios::binary);
-        if (!in) continue;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        std::string text = ss.str();
+        std::string text;
+        if (!read_whole_file(p, &text)) continue;
         yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
         if (doc == nullptr) continue;
         yyjson_val* r = yyjson_doc_get_root(doc);
@@ -1768,11 +1758,8 @@ void impedance_sets_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
 #endif
     });
     for (const Found& f : files) {
-        std::ifstream in(f.path, std::ios::binary);
-        if (!in) continue;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        const std::string text = ss.str();
+        std::string text;
+        if (!read_whole_file(f.path, &text)) continue;
         yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
         if (doc == nullptr) continue;
         yyjson_val* r = yyjson_doc_get_root(doc);

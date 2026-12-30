@@ -18,7 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <sstream>
+#include <string>
 
 #include "lsq_trf.h"
 
@@ -848,21 +848,21 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
 }
 
 std::string ts_csv_text(const TsConfig& cfg, const TsResult& res, const std::string& header_note) {
-    std::ostringstream ss;
+    std::string ss;  // the CSV's text, built as a string (file_io.h: no C++ streams)
     const char* nl = "\r\n";
-    ss << "# Thiele-Small loudspeaker parameters" << nl;
-    if (!header_note.empty()) ss << "# " << header_note << nl;
-    ss << "# method: " << res.method_used
-       << "; fit: " << (res.free_fit.fit_used.empty() ? cfg.fit_mode : res.free_fit.fit_used)
-       << "; R_e source: " << res.free_fit.re_source
-       << "; rho_0: " << fmt_num(pos_finite(cfg.air_density) ? cfg.air_density : kTsAirDensity) << " kg/m^3"
-       << "; c_0: " << fmt_num(pos_finite(cfg.sound_speed) ? cfg.sound_speed : kTsSoundSpeed) << " m/s" << nl;
-    for (const std::string& w : res.warnings) ss << "# warning: " << w << nl;
-    ss << "parameter,value,unit,notes" << nl;
+    ss += std::string("# Thiele-Small loudspeaker parameters") + nl;
+    if (!header_note.empty()) ss += "# " + header_note + nl;
+    ss += "# method: " + res.method_used +
+          "; fit: " + (res.free_fit.fit_used.empty() ? cfg.fit_mode : res.free_fit.fit_used) +
+          "; R_e source: " + res.free_fit.re_source +
+          "; rho_0: " + fmt_num(pos_finite(cfg.air_density) ? cfg.air_density : kTsAirDensity) + " kg/m^3" +
+          "; c_0: " + fmt_num(pos_finite(cfg.sound_speed) ? cfg.sound_speed : kTsSoundSpeed) + " m/s" + nl;
+    for (const std::string& w : res.warnings) ss += "# warning: " + w + nl;
+    ss += std::string("parameter,value,unit,notes") + nl;
 
     auto row = [&](const char* name, double val, const char* unit, const std::string& note = "") {
         if (!std::isfinite(val)) return;
-        ss << name << "," << fmt_num(val, "%.6g") << "," << unit << "," << note << nl;
+        ss += std::string(name) + "," + fmt_num(val, "%.6g") + "," + unit + "," + note + nl;
     };
 
     const TsSweepFit& f = res.free_fit;
@@ -905,5 +905,5 @@ std::string ts_csv_text(const TsConfig& cfg, const TsResult& res, const std::str
     row("eta0", res.eta0_pct, "%", "reference efficiency");
     row("SPL_1W_1m", res.spl_1w_db, "dB", "half-space sensitivity at 1 W / 1 m");
     row("SPL_2.83V_1m", res.spl_283v_db, "dB", "half-space sensitivity at 2.83 Vrms / 1 m");
-    return ss.str();
+    return ss;
 }
