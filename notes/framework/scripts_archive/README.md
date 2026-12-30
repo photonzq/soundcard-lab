@@ -4107,3 +4107,11 @@ script, the numbers computed for the chapters, and their commits.
 | `fft_library/android_runtime_sizes.sh` | How much of the C++ runtime each of the Android app's libraries carries linked in, from the NDK's `llvm-nm` (the archives' own code and data, and what `libc++_shared.so` exports), their union, `libc++_shared.so` stripped and compressed, and the recorder's locales and streams. Run on the Linux test computer. Arguments: the APK's symbols folder, the NDK folder. | Printed; plan 178.7 |
 | `fft_library/section178_7_runtime.md` | The parts of plan 178.7 that the runtime's commit wrote, as written. | Historical |
 | `fft_library/commit_section178_7_runtime.py` | Plan 178.7's paragraph on the C++ runtime extended (`libc++_shared.so` is not part of Android; one shared runtime, the NDK's or the app's own, measured against the runtimes linked in) and its cases C and D. Arguments: `show`, `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## What minifying the pages' scripts would need (`release_minify/`, plan Section 43.5)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `web_release_share.py` | A package's zip split by part: the programs, the pages' scripts, the rest of the pages and the rest, each unpacked and compressed, with its share of the entries. Argument: the package's `.zip`. | Its printed lines, in Section 43.5 |
+| `release_minify/section43_5.md` | The text of plan Section 43.5 as inserted. | Historical |
+| `release_minify/commit_section43_5.py` | Section 43.5 and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
