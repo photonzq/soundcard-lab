@@ -28191,6 +28191,10 @@ driver, which the SDK's `ASIOInit` forgets without releasing. It describes a loa
 buffer size. The probe `asio_probe` (`engine/apps/asio_probe.cpp`) prints all of it, and with `--run` it starts the
 driver for a few seconds with silent outputs and reports the callbacks. Both build with `ENGINE_WITH_ASIO` only, with
 0 warnings.
+The probe stays a developer's tool, as the user chose when asked whether a release should carry it: the package
+builds compile it with the engine but do not install it, so that no package holds it. The pages' Settings already
+list each ASIO driver with its buffer sizes; a driver report for users, if one is wanted, would come from the program
+itself, since the probe's `--run` opens the driver, which most drivers grant to one program at a time.
 
 **What the E2x2's driver reports** (`research_records/asio_plan/asio_probe_e2x2.txt` and
 `asio_probe_e2x2_sweep.txt`). The driver registers as "TOPPING Pro USB Audio Device", version 1354. It has six inputs
