@@ -4,8 +4,8 @@
 # Included by the top CMakeLists.txt, whose installation minifies the package's web/*.js with SCM_MINIFY_JS (on by
 # default), and run as a script by android/build_apk.sh for the app's pages:
 #
-#   cmake -DSRC=<pages' folder> -DDST=<folder for the minified scripts> [-DCACHE=<folder>] [-DSCM_ESBUILD=<program>]
-#         -P packaging/minify_web.cmake
+#   cmake -DSRC=<pages' folder> -DDST=<folder for the minified scripts> [-DESBUILD_CACHE=<folder>]
+#         [-DSCM_ESBUILD=<program>] -P packaging/minify_web.cmake
 #
 # esbuild comes from SCM_ESBUILD when it names a program; otherwise the release pinned below is downloaded once from the
 # npm registry, the archive of esbuild's package for this computer, checked against its SHA-512 and unpacked into
@@ -55,8 +55,8 @@ function(scm_esbuild out cache)
     if(SCM_ESBUILD)
         if(NOT EXISTS "${SCM_ESBUILD}")
             message(FATAL_ERROR "esbuild: SCM_ESBUILD names ${SCM_ESBUILD}, which does not exist. Name an esbuild "
-                                "program, or leave SCM_ESBUILD empty to have esbuild ${SCM_ESBUILD_VERSION} downloaded; "
-                                "or ${scm_minify_off}.")
+                                "program, or leave SCM_ESBUILD empty to have esbuild ${SCM_ESBUILD_VERSION} "
+                                "downloaded; or ${scm_minify_off}.")
         endif()
         set(${out} "${SCM_ESBUILD}" PARENT_SCOPE)
         return()
@@ -148,20 +148,21 @@ function(scm_minify_web src dst esbuild)
     message(STATUS "esbuild ${SCM_ESBUILD_VERSION}: ${n} scripts minified, ${before_kib} KiB to ${after_kib} KiB")
 endfunction()
 
-# Run as a script (cmake -P): SRC, DST, and CACHE (by default ~/soundcard-deps/esbuild) given with -D
+# Run as a script (cmake -P): SRC, DST, and ESBUILD_CACHE (by default ~/soundcard-deps/esbuild) given with -D; not
+# named CACHE, which set() would read as its own keyword
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     if(NOT DEFINED SRC OR NOT DEFINED DST)
-        message(FATAL_ERROR "usage: cmake -DSRC=<pages' folder> -DDST=<folder> [-DCACHE=<folder>] "
+        message(FATAL_ERROR "usage: cmake -DSRC=<pages' folder> -DDST=<folder> [-DESBUILD_CACHE=<folder>] "
                             "[-DSCM_ESBUILD=<program>] -P packaging/minify_web.cmake")
     endif()
-    if(NOT DEFINED CACHE)
+    if(NOT DEFINED ESBUILD_CACHE)
         if(CMAKE_HOST_WIN32)
             file(TO_CMAKE_PATH "$ENV{USERPROFILE}" home)
         else()
             set(home "$ENV{HOME}")
         endif()
-        set(CACHE "${home}/soundcard-deps/esbuild")
+        set(ESBUILD_CACHE "${home}/soundcard-deps/esbuild")
     endif()
-    scm_esbuild(scm_esbuild_program "${CACHE}")
+    scm_esbuild(scm_esbuild_program "${ESBUILD_CACHE}")
     scm_minify_web("${SRC}" "${DST}" "${scm_esbuild_program}")
 endif()

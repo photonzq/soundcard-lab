@@ -224,7 +224,7 @@ cp -r "$root/frontend/web" "$work/assets/web"
 rm -f "$work/assets/web/asio-compatible-logo.png"
 # The scripts minified by esbuild over the copies, as the computers' packages are (top CMakeLists.txt, SCM_MINIFY_JS)
 if [ "$minify" = 1 ]; then
-    cmake "-DSRC=$root/frontend/web" "-DDST=$work/assets/web" "-DCACHE=$HOME/soundcard-deps/esbuild" \
+    cmake "-DSRC=$root/frontend/web" "-DDST=$work/assets/web" "-DESBUILD_CACHE=$HOME/soundcard-deps/esbuild" \
         -P "$root/packaging/minify_web.cmake"
 fi
 # The licences of the program and of what it carries, copied unchanged into the pages' licenses folder with an index,
