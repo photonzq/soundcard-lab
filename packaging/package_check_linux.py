@@ -638,7 +638,8 @@ def main():
     # the FFT library found beside the programs that link it, by their run path $ORIGIN (the root CMakeLists.txt)
     for rel in ("bin/engine", "bin/gateway"):
         deps = subprocess.run(["ldd", str(root / rel)], capture_output=True, text=True).stdout
-        found = [l.split("=>")[1].split()[0] for l in deps.splitlines() if "libscmfft.so =>" in l]
+        # "libscmfft.so => <path> (0x...)", the path whole, as the package's folder has spaces
+        found = [l.split("=>", 1)[1].strip().rsplit(" (", 1)[0] for l in deps.splitlines() if "libscmfft.so =>" in l]
         check(f"{rel} takes the FFT library from bin/ beside it",
               len(found) == 1 and Path(found[0]).resolve() == (root / "bin" / "libscmfft.so").resolve(),
               ", ".join(found) or "not linked")

@@ -4063,6 +4063,8 @@ script, the numbers computed for the chapters, and their commits.
 | `package_size/section178.md` | The text of plan Section 178 as appended. | Historical |
 | `package_size/commit_section178.py` | Section 178, these rows and the git-ignore line, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `package_size/commit_section178_text.py` | Plan Section 178 replaced by `section178.md`, for edits of its text that add no numbered item, committed through a private index from HEAD's text with a message file; adds this row once. Arguments: `prepare MSG`, `finish MSG`. Run from the repository's root. | Historical |
+| `package_size/package_file_sizes.py` | The programs' sizes in a package archive (the launcher and every file in `bin/`), each unpacked and, in a zip, compressed, with their sum and the archive's size. Argument: the `.zip` or `.tar.gz`. | Printed; Table 408 |
+| `package_size/fig_package_sizes_shared.py` | Figure 520, the Windows and Linux packages' programs before and after the FFT layer became one library, as stacked bars by file, from the sizes `package_file_sizes.py` printed (written in the script, with the archives named). | `figures/framework_package_sizes_shared.png` |
 
 ## The plots' heights (`plot_heights/`, interfaces.md, Section 9.5, item 7)
 
@@ -4070,3 +4072,21 @@ script, the numbers computed for the chapters, and their commits.
 |---|---|---|
 | `plot_heights/plot_heights_check.py` | The separators under the plots on every page that has them, in a headless Edge with the pages served from disk on random free ports: one under each plot shown and none under a hidden one, a drag that changes the plot dragged alone (only the guide line moving while it is held), the heights kept across a reload, the least height, the column's scrolling, the arrow key, Home and the double click, and on the main page the minimized and maximized plots. Arguments: the repository root, and a folder for a screenshot of the main page. | Check output; the screenshot when asked |
 | `plot_heights/ff_main.py` | The branch brought into main in the shared checkout while other sessions commit to main: main merged into the branch, main moved with its old value as guard, the branch's files written where the shared working files are still main's, its scripts-index rows added after another session's uncommitted ones; five tries. Arguments: the worktree, the shared checkout. | Historical |
+
+## The FFT layer as one library, and FFTW's plans measured by the launcher (`fft_library/`, plan Section 178.6)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `fft_library/edit_fft_h.py` | `engine/src/fft.h`: the export macro `SCM_FFT_API` on each function, `fft_measure_lengths`' and the wisdom's comments naming the launcher, `fft_backend_measures`. Argument: the file. The macro, the version and the header's comment were edited by hand before it. | Historical |
+| `fft_library/edit_fft_cpp.py` | `engine/src/fft.cpp`: `fft_interface_version`, `fft_backend_measures` in each backend, the flushes, the messages that named `fft_wisdom`. Argument: the file. | Historical |
+| `fft_library/edit_cmake.py` | The library target `scmfft` and `SCM_FFT_SHARED` (engine, gateway, root `CMakeLists.txt`), the package presets, the install rules, the version resource of a DLL. Argument: the repository root. | Historical |
+| `fft_library/edit_launcher.py` | The launcher's measurement with the library (`measure_with`, `measure_fft`, `end_now`, `--measure-fft`) in place of `run_fft_wisdom`, and `dlopen`'s library. Argument: the repository root. | Historical |
+| `fft_library/edit_programs.py` | The engine's and the gateway's version check and start lines, and `zoom.h`'s comment. Argument: the repository root. | Historical |
+| `fft_library/edit_scripts.py` | `build.ps1`, `build.sh`, `start.ps1` and `start.sh` without `fft_wisdom`. Argument: the repository root. | Historical |
+| `fft_library/edit_checks.py` | The package checks' cases 1b to 1d (the library, `--measure-fft`, Ctrl+C while measuring) and their layout lists. Argument: the repository root. | Historical |
+| `fft_library/edit_docs.py` | The package READMEs, `BUILDING.md` and the engine's and the gateway's READMEs. Argument: the repository root. | Historical |
+| `fft_library/pkg_build_fftlib.cmd` | The Windows package from a source folder into a build folder of its own (the preset `package-windows` with `-B`), with Visual Studio's environment. Arguments: the source, the build folder. | The zip in the build folder |
+| `fft_library/nuc_fftlib_run.sh` | The Linux package of an export in a work folder of its own on the Linux test computer, then its package check; nothing installed. Arguments: the work folder, the build number, the short hash. | `<work>/logs` |
+| `fft_library/check_commit_fftlib.ps1` | `preset_robustness/check_commit.ps1` with folders of its own (`-fftlib`): `build.ps1 -RunChecks` on an export of a commit. Arguments: `-Repo`, `-Commit`, `-Log`. | The log |
+| `fft_library/section178_6.md` | The text of plan Section 178.6 as appended. | Historical |
+| `fft_library/insert_section178_6.py` | Appends `section178_6.md` to the plan after 178.5, refusing a placeholder left in it. Argument: the repository root. | Historical |
