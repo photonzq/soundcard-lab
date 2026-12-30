@@ -4115,6 +4115,12 @@ script, the numbers computed for the chapters, and their commits.
 | `web_release_share.py` | A package's zip split by part: the programs, the pages' scripts, the rest of the pages and the rest, each unpacked and compressed, with its share of the entries. Argument: the package's `.zip`. | Its printed lines, in Section 43.5 |
 | `release_minify/section43_5.md` | The text of plan Section 43.5 as inserted. | Historical |
 | `release_minify/commit_section43_5.py` | Section 43.5 and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `release_minify/minified_checks_trial.py` | A one-off trial of esbuild's settings: every page check run on the repository and on a copy whose `frontend/web` holds the minified scripts; the checks that load whole scripts must pass on both. Not part of the build. Argument: the folder of the minified scripts. Needs Node.js. | Its printed lines, in Section 43.6 |
+| `release_minify/page_load_trial.py` | A one-off load of every page in a headless Edge from the repository's `frontend/web` and from a package's `web/`, served as the render checks serve them; the package's pages must throw no uncaught exception that the repository's do not. Not part of the build. Argument: the package's web folder. | Its printed lines, in Section 43.6 |
+| `release_minify/building_minify_paragraph.md` | BUILDING.md's paragraph "The pages' scripts minified" as inserted. | Historical |
+| `release_minify/commit_minify_code.py` | The code of Section 43.6 (`packaging/minify_web.cmake`, the top `CMakeLists.txt`, the package scripts, `android/build_apk.sh`) committed through a private index, each changed file checked to replace no line but this work's. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `release_minify/section43_6.md` | The text of plan Section 43.6 as inserted. | Historical |
+| `release_minify/commit_section43_6.py` | Section 43.6, the changes to Section 43's opening, 43.4 and Table 84, BUILDING.md's paragraph and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 
 ## The gateway's streams written with stdio (`stdio_streams/`, plan Section 178.8)
 

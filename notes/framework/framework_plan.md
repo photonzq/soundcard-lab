@@ -8732,7 +8732,7 @@ better-compressed archive. Section 43.1 states what the package and the pages we
 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists the decisions, which
 are the user's. Four of them have been made since: the pages' caching and their compression by gzip were built (Section
 43.3, items 1 and 2), the Linux package's unused sections are dropped with the launcher freed of the engine's processing
-core (item 4), and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers come
+core (item 4), and the debug files are an option (item 5); the scripts, left as they were at first, are minified by esbuild in the packages since a later choice of the user's (Section 43.6). The numbers come
 from `scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
 
 ### 43.1 What the package and the pages weigh
@@ -8940,10 +8940,10 @@ NaN can silently vanish.
 
 ### 43.4 Decisions left to the user
 
-Table 84 lists the decisions with their cases and consequences. Four have been made: the pages' caching, built for every
+Table 84 lists the decisions with their cases and consequences. Five have been made: the pages' caching, built for every
 build (Section 43.3, item 1), their compression by gzip in a gateway with zlib-ng (item 2), the unused sections dropped
 on Linux with the launcher freed of the processing core (item 4), and the debug symbols, an option off by default (item
-5). The others stand as they are: the scripts not minified, the archives as they are, and no link-time optimisation.
+5), and the scripts minified by esbuild in the packages, on by default (Section 43.6). The others stand as they are: the archives as they are, and no link-time optimisation.
 
 *Table 84. The decisions of optimising the release package, with their cases.*
 
@@ -8952,6 +8952,7 @@ on Linux with the launcher freed of the processing core (item 4), and the debug 
 | Minifying the scripts | Not done | Readable scripts in the package, the same files the checks run; 2.8 % more archive (Eq. 143) |
 | | Comments and indentation out | 96.6 KiB less archive; the page checks run on the stripped files too |
 | | A full minifier with source maps | Up to 8 % less archive; a JavaScript toolchain in the release build; errors read through the maps |
+| | esbuild at the package's installation, on by default, downloaded and checked by the build (built; the user's choice, Section 43.6) | The scripts 1160.8 KiB in place of 2409.4 KiB, 45 % less compressed; the repository's scripts and the checks unchanged; esbuild downloaded once per computer; no source maps |
 | Caching of the page files | `no-store`, as it was | Every load and page switch fetches the page again |
 | | `no-cache` with an `ETag` in a package, `no-store` in a developer's build | One round trip per file after the first load; never stale |
 | | `no-cache` with an `ETag` of the file's size and time in every build (built, interfaces.md Section 8.11) | As the second case, and an edited file in a developer's build has a new tag |
@@ -9032,6 +9033,54 @@ perhaps as an option off by default like the debug files: no new dependency, 4.4
 main page's first load over 10 Mbit/s, the checks run on the stripped copies too. Minified by esbuild: one downloaded
 program per platform in the build, between 4.4 and 11.8 % less archive, with source maps to keep. Minified by terser:
 Node.js and five npm packages in the build, for about the same.
+
+### 43.6 The pages' scripts minified by esbuild in the packages, on by default (built)
+
+The user chose to minify the pages' scripts with esbuild, in an option on by default, with the build downloading
+esbuild itself, so that it suits a build service such as GitHub's as well (Section 43.5). As built:
+
+- `packaging/minify_web.cmake` pins esbuild 0.28.2, the newest release on the npm registry when it was written, under
+  the MIT licence. Its program comes from `SCM_ESBUILD` where that names one; otherwise CMake's `file(DOWNLOAD)` takes
+  the registry's archive of esbuild's package for the computer that builds,
+  `https://registry.npmjs.org/@esbuild/<platform>/-/<platform>-0.28.2.tgz` for `win32-x64`, `linux-x64` or
+  `linux-arm64`, once into a cache, checks it against the SHA-512 that the registry's metadata gives for it, written
+  into the file, and unpacks its one program there; each run checks that the program answers `--version` with the
+  pinned version. Each failure, no release pinned for the computer, a download that fails, a program that does not
+  run, stops the build with a message that names esbuild, what failed and the ways on: `--no-minify`,
+  `-DSCM_MINIFY_JS=OFF` or `-DSCM_ESBUILD=<program>`.
+- One run of esbuild minifies every `*.js` of the pages' folder: `--minify` without bundling, so that esbuild keeps
+  the top-level names ("By default esbuild won't minify the names of top-level declarations",
+  <https://esbuild.github.io/api/>, "Minify"), which the scripts share with one another and with the pages' HTML, and
+  renames only the local ones; `--target=chrome114,edge114,firefox125,safari17`, the browsers that the pages' popovers
+  need already, so that it writes no syntax those browsers lack and lowers none that they have; and `--charset=utf8`,
+  which keeps the scripts' letters beyond ASCII as they are rather than as escapes. No script calls `eval` or
+  `new Function` or reads a function's `name`, which the renaming could change.
+- The top `CMakeLists.txt`: `SCM_MINIFY_JS`, on by default, minifies the package's `web/*.js` at its installation
+  (`cmake --install`, CPack's `package`), from the repository's scripts over the copies just installed; `SCM_ESBUILD`
+  names a program, `SCM_ESBUILD_CACHE` the cache, by default the build folder's `esbuild`. The package scripts keep the
+  cache in `soundcard-deps/esbuild` in the home folder, so that a build folder made afresh does not download esbuild
+  again, and take `--no-minify`; `android/build_apk.sh` runs the same script on the app's pages and takes
+  `--no-minify` too (BUILDING.md, "A package to redistribute").
+- The repository's scripts stay as they are. The checks test them before a package is made, as the user said, and no
+  check of the minified scripts is part of the build. Many page checks could not run on them anyway: they cut a
+  section out of a script between two comment headings, find a function by its name, or compare two scripts' text. A
+  trial (`scripts_archive/release_minify/minified_checks_trial.py`) ran every page check on the minified scripts beside
+  the scripts as they are: the 22 that load whole scripts passed on both, and the 14 that read the scripts' text failed
+  on the minified ones for that reason, as their messages show ("dbOf not found", a section's heading not found).
+
+What it gives. The 52 scripts take 1160.8 KiB minified in place of 2409.4 KiB, and 405.3 KiB compressed by gzip at level
+6 in place of 736.8 KiB, $1 - 405.3/736.8 = 0.450$ less, against the 0.377 of comments and indentation alone (Section
+43.5). The main page's 19 scripts cross a network compressed by the gateway as 122.3 KiB in place of 230.3 KiB, 108.0
+KiB less: by Eq. (144), $8 \times 108.0 \times 1024 / 10^{7}\ \mathrm{s^{-1}} = 0.088$ s less at its first load over 10
+Mbit/s. In the Windows package of 611becdf, `soundcardlab-2010-611becdf-windows-x64.zip`, 6 049 031 bytes against 6 424
+476 for a259d160's built the same morning, the scripts' entries take 404.4 KiB in place of 736.8 KiB, 6.9 % of the
+archive in place of 11.8 %; of the 375 445 bytes less, $736.8 - 404.4 = 332.4$ KiB, 340 378 bytes, are the scripts', the
+rest the programs', which differ between the two commits. The Linux package of 611becdf takes 6 961 760 bytes against 7
+450 934, its scripts, compressed together by gzip at level 6, 395 471 bytes in place of 725 632. Each build downloaded
+esbuild once into `soundcard-deps/esbuild` (its program 11.7 MB for Windows, 11.4 MB for Linux), the minifying took
+under a second, and the Linux package passed `package_check_linux.py`. Every page of the Windows package, served as the
+render checks serve the pages and opened in a headless Edge, throws no uncaught exception, as the repository's pages
+throw none (`scripts_archive/release_minify/page_load_trial.py`, a one-off look at the package, not part of the build).
 
 ## 44. A time channel: a GPS pulse recorded beside the signal (planned)
 
