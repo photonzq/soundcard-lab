@@ -11280,6 +11280,14 @@ any start, send the mask's lowest output as `output`, and name it when they star
 from `--outputs 2`, the words that name it and the refusal of `--outputs 4` on two outputs; all its 41 checks pass,
 not run against a live engine.
 
+The gateway itself still takes any `output` and measures against the mask's lowest output. The user chose to leave it
+so, as too minor, unless a start could crash the program, and none can, as the code shows. The gateway checks only
+that `output` is an integer that fits in 32 bits, refusing anything else as "Invalid measurement settings.", and never
+sends it to the engine: the start's integer arguments carry the mask and its lowest output in its place
+(`gateway/src/fra.cpp`, the start). The engine's `fra_start` and `fra_align_start` (`engine/src/fra_run.cpp`) refuse
+an empty mask, a mask naming an output the stream lacks and a lowest output outside the stream with "Invalid stimulus
+outputs." before that output is used as a shift or as an index into the rendered samples.
+
 ### 50.12 Work that a view starts, and a program that leaves its views on
 
 Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody
