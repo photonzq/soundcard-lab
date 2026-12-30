@@ -10,6 +10,8 @@ The measurement instruments share a common acquisition engine and signal generat
 
 The audio engine, measurement gateway, recorder, and launcher are written in C++20. The graphical interface runs in a web browser, locally or over a network. No Python installation is required to build or run the application.
 
+soundcardlab is meant to be not only feature-rich but also efficient: its engine, gateway and pages are optimised to stay useful on old, low-powered computers and on embedded boards with limited processing power, memory and storage.
+
 > **Disclaimer — AI-Assisted Development**
 >
 > This project (including its source code, tests, and documentation) was developed with the assistance of AI tools. While the codebase includes extensive automated numerical checks and hardware tests, AI-generated code and documentation can still contain subtle defects, edge-case errors, or inaccuracies. Always verify critical measurements, calibration factors, and safety limits independently before relying on them in laboratory, production, or safety-sensitive work.
