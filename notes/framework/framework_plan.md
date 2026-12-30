@@ -11270,6 +11270,16 @@ example on a result that carries the `external` object, the progress example on 
 check now also serves the state's `fra_out` and these cases, and all its 39 checks pass; not run against a live
 engine. `remote_live_check.py` needs no change, since a gateway it starts begins with output 1 ticked.
 
+**The examples' --output removed.** Writing the manual's REST sections showed that the gateway requires a start's
+`output` but measures against the lowest output of the mask in force, whatever `output` says (`gateway/src/fra.cpp`,
+the start), so the examples' `--output` chose nothing unless `--outputs` was given too, while their docstrings called
+it the output measured against. As the user asked, both examples no longer take it: they take the mask in force,
+`--outputs` or else the page's ticks in `fra_out.outputs`, refuse a mask that names an output the stream lacks before
+any start, send the mask's lowest output as `output`, and name it when they start ("measuring 15 points from 100 to
+10000 Hz at -30 dBFS against output 1"). The stand-in check now checks the start's `output` from the page's ticks and
+from `--outputs 2`, the words that name it and the refusal of `--outputs 4` on two outputs; all its 41 checks pass,
+not run against a live engine.
+
 ### 50.12 Work that a view starts, and a program that leaves its views on
 
 Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody

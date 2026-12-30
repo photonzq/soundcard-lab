@@ -6,8 +6,9 @@ status is complete, and whose fra_result gives first a partial result of the run
 low-pass at 2 kHz, Section 13's fifteen rows over 15 points, H_r's two rows null as without a reference input):
 checks that it skips the partial result, prints the 15 points, writes its PNG, PDF and CSV (the fifteen columns named
 as the gateway's fra_columns names them without a reference input, 15 lines, empty for null, the values as sent),
-exits 0 and ends with a views message that asks for nothing; and that a run whose status ends failed exits 2 with the
-status's message.
+exits 0 and ends with a views message that asks for nothing, the start naming the lowest output ticked on the FRA
+page as the one measured against, as the gateway takes it, and the example saying so; and that a run whose status ends
+failed exits 2 with the status's message.
 
 rest_fra_progress_example.py, against a stand-in that plays a run in time from its start: the views answer's
 sequences naming an older run's status and result, then aligning, measuring 5, 10 and 15 points with a partial result
@@ -18,7 +19,8 @@ writes the PNG, PDF and CSV, exits 0 and asks for no views at its end; that a fa
 and that a run that never ends is cancelled after --timeout with exit code 1.
 
 With no output ticked on the FRA page (the state's fra_out.outputs 0), both examples refuse to start, sending no start,
-since the gateway would run the FRA's external mode (interfaces.md, Section 13.14); with --outputs given they start.
+since the gateway would run the FRA's external mode (interfaces.md, Section 13.14); with --outputs given they start,
+measured against the mask's lowest output, and a mask naming an output the stream lacks is refused before any start.
 A run that turns out external (its result carrying the `external` object, or its status the kind "external") ends
 the example with exit code 2 and that reason, the progress example cancelling the run, and nothing is plotted.
 
@@ -203,14 +205,15 @@ url = f"http://127.0.0.1:{server.server_address[1]}"
 
 print("rest_fra_example.py, a complete run")
 stem = OUT / "rest_fra_example"
-r = run_example("rest_fra_example.py", "--points", "15", "--low", "100", "--high", "10000", "--output", "2",
-                "--response", "1", "--save", str(stem), "--no-show")
+r = run_example("rest_fra_example.py", "--points", "15", "--low", "100", "--high", "10000", "--response", "1",
+                "--save", str(stem), "--no-show")
 check("exit code 0", r.returncode == 0, r.returncode)
 starts = [m for m in StandIn.posts if m.get("type") == "fra" and m.get("action") == "start"]
 start = starts[-1] if starts else {}
-check("the start: method stepped, 15 points, output 2 sent as 1, response 1 as 0, the generator as -1",
-      (start.get("method"), start.get("points"), start.get("output"), start.get("response"), start.get("reference"))
-      == ("stepped", 15, 1, 0, -1), start)
+check("the start: method stepped, 15 points, output 1 (the lowest ticked) sent as 0, response 1 as 0, the "
+      "generator as -1", (start.get("method"), start.get("points"), start.get("output"), start.get("response"),
+                          start.get("reference")) == ("stepped", 15, 0, 0, -1), start)
+check("it names the output measured against", "against output 1" in r.stdout, r.stdout.splitlines()[:1])
 check("no outputs mask sent without --outputs", "outputs" not in start)
 check("the final result's 15 points printed, not the partial result's 5", len(table_lines(r.stdout)) == 15,
       len(table_lines(r.stdout)))
@@ -284,8 +287,14 @@ for name in ("rest_fra_example.py", "rest_fra_progress_example.py"):
 StandIn.posts.clear()
 r = run_example("rest_fra_example.py", "--outputs", "2", "--no-show")
 starts = [m for m in StandIn.posts if m.get("type") == "fra" and m.get("action") == "start"]
-check("with --outputs 2 the run starts with that mask and completes", r.returncode == 0 and starts and
-      starts[-1].get("outputs") == 2, (r.returncode, starts[-1:] if starts else None))
+check("with --outputs 2 the run starts with that mask, against output 2 (sent as 1), and completes",
+      r.returncode == 0 and starts and starts[-1].get("outputs") == 2 and starts[-1].get("output") == 1 and
+      "against output 2" in r.stdout, (r.returncode, starts[-1:] if starts else None))
+StandIn.posts.clear()
+r = run_example("rest_fra_example.py", "--outputs", "4", "--no-show")
+starts = [m for m in StandIn.posts if m.get("type") == "fra" and m.get("action") == "start"]
+check("--outputs 4 (output 3, which the stand-in's two outputs lack) refused, exit code 1, no start sent",
+      r.returncode == 1 and not starts and "the stream has outputs 1 to 2" in r.stderr, r.stderr.strip())
 
 print("a run that turns out external")
 StandIn.shared, StandIn.external = 1, True

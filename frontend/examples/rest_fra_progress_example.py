@@ -80,7 +80,8 @@ def measure(gw, args):
 
 def measure_views_on(gw, args):
     state, views = fra.prepare(gw, args)
-    print(f"measuring {args.points} points from {args.low:g} to {args.high:g} Hz at {args.dbfs:g} dBFS")
+    print(f"measuring {args.points} points from {args.low:g} to {args.high:g} Hz at {args.dbfs:g} dBFS "
+          f"{fra.on_output(args)}")
     reply = fra.fra_reply(gw.message(**fra.start_message(args)))  # no wait=: answered once the engine took it
     run, total = reply["run"], reply.get("total", args.points)
     try:

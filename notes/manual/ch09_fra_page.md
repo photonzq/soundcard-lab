@@ -578,9 +578,9 @@ come from any page. So a program asks for the view first, and for none when it i
 Two programs come with the package: `frontend/examples/rest_fra_example.py` runs a stepped sine with one request that
 waits until the run has ended, prints and draws the result and, with `--save`, writes every row to a CSV file, and
 `frontend/examples/rest_fra_progress_example.py` measures the same way but prints each point as it comes. Without
-`--outputs` both play on the outputs ticked on this page and refuse to start while none is ticked, since the run would
-then average the inputs with nothing played ([@sec:fra-page-external]); with `--outputs` they set the ticked outputs
-as a start's mask does.
+`--outputs` both play on the outputs ticked on this page, measured against the lowest of them, which they name, and
+refuse to start while none is ticked, since the run would then average the inputs with nothing played
+([@sec:fra-page-external]); with `--outputs` they set the ticked outputs as a start's mask does.
 
 ### Starting a run {#sec:fra-page-rest-start}
 

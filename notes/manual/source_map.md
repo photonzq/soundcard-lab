@@ -591,8 +591,10 @@ These are the program's, not the manual's; the manual describes what the page do
     a program may not. The section tells a program to send every field; whether the gateway should refuse a start
     without a level, or take the page's form for a field left out, is the user's to decide.
   - The start's `output` must be present but is not used: the run is measured against the lowest output of the mask.
-    The two example programs take `--output` and send it as `output`, so that it chooses nothing unless `--outputs`
-    is given too; their docstrings call it the output the response is measured against.
+    The two example programs took `--output` and sent it as `output`, so that it chose nothing unless `--outputs` was
+    given too. Fixed for the examples, as the user asked: they no longer take `--output`, send the lowest output of
+    the mask in force and name it (P50.11). Whether the gateway should refuse an `output` outside the mask, or take it
+    as the output measured against, is the user's to decide.
   - The gateway also takes the actions `time_response` and `min_phase`, with the replies `fra_time` and
     `fra_min_phase`, which the page uses and the interface note does not describe; I8's `fra` row lists only start,
     cancel, gate, fit and fit_cancel, and not settings, align, forget and decay (I13.5, I13.10 and I36.1 have those).

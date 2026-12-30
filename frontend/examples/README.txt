@@ -14,8 +14,9 @@ rest_fra_example.py
     STEM.csv, every row of the result as a column, named as the FRA page's Export CSV names them. Ctrl-C cancels the
     run. Each run first plays a short pilot to find its delay, which a path through the air may be too weak for; a
     cable from an output to an input is not. The excitation plays on the outputs ticked on the FRA page, or on
-    --outputs; with none ticked and no --outputs it refuses to start, since the run would then play nothing (the
-    FRA's external mode). The program must be running.
+    --outputs, and the run is measured against the lowest of them, which the program names when it starts; with none
+    ticked and no --outputs it refuses to start, since the run would then play nothing (the FRA's external mode). The
+    program must be running.
 
 rest_fra_progress_example.py
     The same measurement, showing the run's progress while it measures: the run's phase and its count of points, and
