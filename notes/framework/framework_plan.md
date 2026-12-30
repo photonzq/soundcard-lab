@@ -50175,11 +50175,12 @@ does on Linux. What it would gain there and what it would take are these.
 
 ### 178.8 The gateway's streams written with stdio: 455 kB less on Linux, 73 kB on Windows, nothing on Android
 
-Section 178.7 found that most of the C++ runtime in the gateway's and the recorder's Android libraries is C++'s
-locales and streams, and put them down to the six gateway sources that use `<fstream>` or `<sstream>`. The user asked
-to try writing those with C's stdio on a branch and to measure the size, allowing small differences of behaviour, such
-as when a file is flushed, so long as every feature works. It is built on the branch `stdio-streams` (a17a1aaa, on
-main a259d160), not merged into main.
+Section 178.7 found that most of the C++ runtime in the gateway's and the recorder's Android libraries is C++'s locales
+and streams, and put them down to the six gateway sources that use `<fstream>` or `<sstream>`. The user asked to try
+writing those with C's stdio on a branch and to measure the size, allowing small differences of behaviour, such as when
+a file is flushed, so long as every feature works. It was built on the branch `stdio-streams` (a17a1aaa, on main
+a259d160) and merged into main at the user's word as dd7f94ac, rebased onto e85cc0b6; main had changed only in its notes
+since a259d160, so the code checked is the code merged.
 
 - **What changed.** A small file layer, `gateway/src/file_io.h` and `file_io.cpp`, opens a file by its
   `std::filesystem::path` with `fopen` (with `_wfopen` of its wide name on Windows, so that a name beyond ASCII opens
@@ -50236,5 +50237,4 @@ Linux (stripped by CPack on Linux), and the Android libraries as `build_android.
 zip, and next to nothing on Android, where libc++'s own `std::filesystem` keeps the streams and the locales in the
 libraries. Drawing: `scripts_archive/stdio_streams/fig_stdio_sizes.py`.*
 
-The branch passes every check and keeps every feature that the checks reach; whether it goes into main is the user's
-decision.
+The branch passes every check and keeps every feature that the checks reach; the user chose to merge it.

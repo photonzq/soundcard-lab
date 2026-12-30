@@ -4125,3 +4125,4 @@ script, the numbers computed for the chapters, and their commits.
 | `stdio_streams/fig_stdio_sizes.py` | Figure 521, how much smaller each program and archive became, as bars in kB, from the sizes written in it. | `figures/framework_stdio_sizes.png` |
 | `stdio_streams/section178_8.md` | The text of plan Section 178.8 as appended. | Historical |
 | `stdio_streams/commit_section178_8.py` | Section 178.8, these rows, the scripts and Figure 521 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `stdio_streams/merge_178_8.py` | Plan 178.8 and `section178_8.md` told that the stdio change is merged (dd7f94ac). Argument: the repository root. | Historical |
