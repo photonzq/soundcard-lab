@@ -7,7 +7,6 @@ import argparse
 import asyncio
 import base64
 import json
-import os
 import random
 import shutil
 import subprocess
@@ -281,12 +280,18 @@ async def run_check(fra_check_bin, out_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "fra-time-render"))
-    ap.add_argument("--fra-check", default=str(Path(os.environ.get("LOCALAPPDATA", "")) /
-                                               "soundcard-gateway-build" / "fra-time-response" / "fra_check.exe"))
+    ap.add_argument("--fra-check", default=None,
+                    help="the gateway's fra_check program (default: from the gateway's preset builds or SCM_GATEWAY_BIN)")
     args = ap.parse_args()
+    try:
+        fra_check_bin = Path(args.fra_check) if args.fra_check else programs.gateway_tool("fra_check")
+    except FileNotFoundError as e:
+        sys.exit(f"{e}; or pass --fra-check PATH")
+    if not fra_check_bin.is_file():
+        sys.exit(f"fra_check not found at {fra_check_bin}; pass --fra-check PATH")
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    asyncio.run(run_check(Path(args.fra_check), out_dir))
+    asyncio.run(run_check(fra_check_bin, out_dir))
     if FAILED:
         print(f"FAILED ({len(FAILED)}): {', '.join(FAILED)}")
         sys.exit(1)

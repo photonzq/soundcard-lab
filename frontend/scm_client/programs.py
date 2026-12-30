@@ -54,6 +54,21 @@ def engine_tool(name):
     raise FileNotFoundError(f"{program(name)} not found; build the engine's diagnostics or set SCM_ENGINE_BIN")
 
 
+def gateway_tool(name):
+    """A program of the gateway's build (its check programs, such as fra_check) beside the gateway program: in the
+    folder SCM_GATEWAY_BIN names, or the folder of the program it names, else in the first preset build that holds
+    it."""
+    env = os.environ.get("SCM_GATEWAY_BIN")
+    if env:
+        p = Path(env)
+        return (p if p.is_dir() else p.parent) / program(name)
+    for preset in PRESETS:
+        p = build_root("gateway") / preset / program(name)
+        if p.is_file():
+            return p
+    raise FileNotFoundError(f"{program(name)} not found; build the gateway's check programs or set SCM_GATEWAY_BIN")
+
+
 def engines_running():
     """How many engine programs of this user run (a check refuses to start a second one)."""
     if WINDOWS:

@@ -277,9 +277,13 @@ async def run(out_dir, fra_check_bin):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, default=None, help="Directory for PNG screenshots")
-    p.add_argument("--fra-check", type=Path, default=None, help="Path to fra_check.exe")
+    p.add_argument("--fra-check", type=Path, default=None,
+                   help="the gateway's fra_check program (default: from the gateway's preset builds or SCM_GATEWAY_BIN)")
     args = p.parse_args()
-    fra_check_bin = args.fra_check or (Path(programs.gateway_build_dir()) / "fra_check.exe")
+    try:
+        fra_check_bin = args.fra_check or programs.gateway_tool("fra_check")
+    except FileNotFoundError as e:
+        sys.exit(f"{e}; or pass --fra-check PATH")
     if not fra_check_bin.exists():
         sys.exit(f"fra_check not found at {fra_check_bin}; pass --fra-check PATH")
     if args.out:
