@@ -4202,3 +4202,9 @@ script, the numbers computed for the chapters, and their commits.
 | `wf_picture/edit_wf_picture_notes.py` | Plan Section 170.13, interfaces.md Section 9.15 (the page text marked `data-plot-text`, the waterfall's two lines) and these rows. Argument: the repository root. | Historical |
 | `wf_picture/label_zoom.py` | A label cropped from a picture and from the screenshot of `wf_capture_check.py`, enlarged one above the other, as the coloured fringes of text on the picture's opaque canvas were seen. Arguments: the check's output folder. | A PNG beside them |
 | `wf_picture/edit_stale_line_note.py` | Plan Section 170.14 (the stale line stays in a picture, as the user chose) and this row. Argument: the repository root. | Historical |
+
+## HDF5 as a shared library, considered (`hdf5_shared/`, plan Section 178.11)
+
+| Script | What it does | Output |
+|---|---|---|
+| `hdf5_shared/commit_178_11.py` | Section 178.11 inserted at the end of Section 178 and committed on main through a temporary index. The Android measurement it reports was made by hand on the Linux test computer: `llvm-size -A` and `llvm-nm -S --size-sort --defined-only` of the unstripped `libgateway.so` that `build_apk.sh` keeps beside APK 2029+742dca1a, the sizes of the symbols named `H5*`, `h5*` or `hdf5*` summed. | Historical |
