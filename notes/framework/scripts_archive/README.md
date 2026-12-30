@@ -3704,6 +3704,8 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/png_text_built_note.py` | Section 170.9 as built: the user's choices, the references in the code, the checks and the clipboard's loss of the text in headless Edge; interfaces.md Sections 9.15 and 8.3; frontend/README.md; this row. Argument: the repository's root. | Historical |
 | `panel_screenshot/png_spec_sections.py` | Prints chosen sections of the PNG third edition's HTML (as saved from w3.org) by their ids, the source read for Section 170.9's code. Arguments: the HTML file, then the section ids. | Tool |
 | `panel_screenshot/png_text_check_doc.py` | Calls capture_check.py's new PNG-text test from its run and describes it in its docstring (Section 170.9). Run in frontend/checks. | Historical |
+| `panel_screenshot/section170_11.md` | The text of 170.11: the user's suggestion of an indicator while a picture is saved, copied or uploaded, what the menu shows now (the first step only), what takes the time and what can go wrong meanwhile, and the cases A to D with the bar's delay; inserted by `record_section170_11.py`. | Historical |
+| `panel_screenshot/record_section170_11.py` | 170.11 into the plan at the end of Section 170, before "## 171.", and these rows, from HEAD's plan and index; with `--commit` and a message file, the commit through a temporary index, main moved only if still at the HEAD read, the shared index's entries set to the new blobs and the committed blobs read back. Arguments: the repository's root, `--commit` and the message file. | Historical |
 
 ## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
 
