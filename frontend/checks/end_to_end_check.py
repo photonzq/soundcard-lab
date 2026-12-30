@@ -91,11 +91,19 @@ class Page:
                 if kind == 3:
                     rows, channel, interval, t0 = SGRAM.unpack_from(msg.data, 32)
                     off = 56 + rows + (-rows) % 4
-                    data = np.frombuffer(msg.data, dtype="<f4", offset=off).reshape(rows, pts)
+                    if flags & (1 << 21):
+                        # 16-bit levels in hundredths of a dB, -32768 for NaN and anything below -327.68 dB
+                        # (interfaces.md, Section 8, the spectrogram rows; framework_plan.md, Section 162)
+                        codes = np.frombuffer(msg.data, dtype="<i2", count=rows * pts, offset=off).reshape(rows, pts)
+                        data = np.where(codes == -32768, np.nan, codes / 100.0).astype(np.float32)
+                    else:
+                        data = np.frombuffer(msg.data, dtype="<f4", offset=off).reshape(rows, pts)
                     self.sgram = {"bins": pts, "dx": dx, "rows": rows, "channel": channel, "interval": interval,
                                   "t0": t0, "data": data,
                                   "flags": np.frombuffer(msg.data, dtype=np.uint8, count=rows, offset=56)}
                     self.sgram_rows += rows
+                    continue
+                if kind not in (1, 2, 5, 6):  # pictures, histograms and zoom frames are not float rows at 32
                     continue
                 data = np.frombuffer(msg.data, dtype="<f4", offset=32).reshape(ch, pts)
                 if kind == 1 and flags & (1 << 20):  # the frames beyond each end of the span (interfaces.md, Section 8)
