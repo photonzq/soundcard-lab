@@ -22,17 +22,19 @@
 # Android's crash reports; the libraries as built go beside the APK, into a folder named as OUT with .symbols in place
 # of .apk, so that a crash's addresses can be named afterwards (ndk-stack, llvm-symbolizer).
 # --version-code is the number by which Android orders two builds, installing an update only over a lower one: by
-# default the number of commits of the tree's history (git rev-list --count HEAD), which every commit raises, for every
-# build, since a trial build and a release share key and application id; a tree that is no repository needs it given
-# for a release, and a trial build there takes 1.
+# default the build number (framework_plan.md, Section 38.12), the environment's SCM_BUILD_NUMBER where it is set, else
+# the number of commits of the tree's history (git rev-list --count HEAD), which every commit raises, for every build,
+# since a trial build and a release share key and application id; a tree that is no repository needs it given (or
+# SCM_BUILD_NUMBER) for a release, and a trial build there takes 1. The build number and the commit (SCM_COMMIT, else
+# git's) go to build_android.sh in the environment, so that the gateway inside names the same build on the pages.
 # --app-id is the application id that Android knows the app by: org.soundcardlab, the user's choice (Section 159.24),
 # unless another is given. --keystore signs the APK with the key of that keystore, made as Android's own debug keystore
 # is (alias androiddebugkey, password android); by default ~/.android/debug.keystore, Android's own place for it, which
 # this script makes with the JDK's keytool where it is missing, as Android's own tools do. An APK signed with one key
 # does not install over the app signed with another, so a new key means uninstalling the app first, its data with it.
 # --out is the APK's path, by default DIR/soundcard-app-build/soundcardlab.apk. --version-name is the version the app
-# shows: by default the tree's git commit (with "-modified" when the tree differs from it), or the source stamp where
-# the tree is no repository.
+# shows: by default the build's version as the packages name it, the build number and the commit, "1919+04e9c2c7"
+# (".dirty" after it for sources not committed), or "src-" and the source stamp where neither is known.
 #
 # The pages come from frontend/web, with the licences that packaging/web_licenses.cmake copies into their licenses
 # folder. The SDK is $ANDROID_HOME (by default ~/Android/Sdk), with the newest build tools of 36.x; the NDK is
@@ -98,6 +100,25 @@ tool_check unzip unzip
 tool_check cmake cmake
 tool_check sha256sum coreutils
 
+# ---- the build number and the commit (framework_plan.md, Section 38.12) ----------------------------------------------
+# --version-code, else SCM_BUILD_NUMBER, else git's count; SCM_COMMIT, else git's hash with ".dirty" for changes not
+# committed to the program's sources (case B6: the list packaging/scm_version.cmake tests; not the notes, the checks,
+# the documents at the root or files git does not track). Exported for build_android.sh.
+number=${version_code:-${SCM_BUILD_NUMBER:-}}
+[ -n "$number" ] || number=$(git -C "$root" rev-list --count HEAD 2>/dev/null || true)
+commit=${SCM_COMMIT:-}
+dirty=""
+if [ -z "$commit" ]; then
+    commit=$(git -C "$root" rev-parse --short=8 HEAD 2>/dev/null || true)
+    [ -z "$commit" ] || [ -z "$(git -C "$root" --no-optional-locks status --porcelain --untracked-files=no -- \
+        CMakeLists.txt CMakePresets.json LICENSE licenses packaging engine ':(exclude)engine/checks' gateway \
+        ':(exclude)gateway/checks' launcher frontend/web frontend/examples android build_android.sh 2>/dev/null)" ] ||
+        dirty=.dirty
+fi
+commit=$(printf '%s' "$commit" | cut -c1-8)
+[ -z "$number" ] || export SCM_BUILD_NUMBER="$number"
+[ -z "$commit" ] || export SCM_COMMIT="$commit"
+
 if [ "$build_first" = 1 ]; then
     echo "== the programs' libraries (build_android.sh)"
     sh "$root/build_android.sh" --build-root "$build_root" || fail "build_android.sh failed; the lines above say why."
@@ -142,11 +163,10 @@ done
 
 # ---- the version the app shows ----------------------------------------------------------------------------------------
 if [ -z "$version_name" ]; then
-    commit=$(git -C "$root" rev-parse --short=10 HEAD 2>/dev/null || true)
-    if [ -n "$commit" ]; then
-        version_name=$commit
-        [ -z "$(git -C "$root" status --porcelain -- engine gateway android frontend packaging 2>/dev/null)" ] ||
-            version_name=$commit-modified
+    if [ -n "$number" ] && [ -n "$commit" ]; then
+        version_name=$number+$commit$dirty
+    elif [ -n "$commit" ]; then
+        version_name=unnumbered+$commit$dirty
     else
         version_name=src-$stamp
     fi
@@ -154,7 +174,7 @@ fi
 
 # ---- the version code: the number of commits of the tree's history, which every commit raises -----------------------
 if [ -z "$version_code" ]; then
-    version_code=$(git -C "$root" rev-list --count HEAD 2>/dev/null || true)
+    version_code=$number
     if [ -z "$version_code" ]; then
         [ "$release" = 0 ] || fail "--version-code is needed for a release from a tree that is no repository"
         version_code=1

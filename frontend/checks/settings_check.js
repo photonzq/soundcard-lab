@@ -259,6 +259,17 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
     pageWs.receive(state());
     check("a state on the page's connection reaches the dialog: the input list filled, the device in use (1 = yes)",
           yes(E["in-device"].options.length === 1 && E["in-device"].value === "{usb}"), 1, 0);
+    // the program's build after the Licences link (framework_plan.md, Section 38.12)
+    const versionLine = () => (E["hdr-version"] ? E["hdr-version"].textContent : "(no element)");
+    check(`a state without the program's build: the line after Licences empty ("${versionLine()}"; 1 = yes)`,
+          yes(versionLine() === ""), 1, 0);
+    pageWs.receive(state({program: {build: 1919, commit: "04e9c2c7", dirty: false, version: "1919+04e9c2c7"}}));
+    check(`build 1919 at 04e9c2c7: named after Licences ("${versionLine()}"; 1 = yes)`,
+          yes(versionLine() === " · soundcardlab build 1919 (04e9c2c7)"), 1, 0);
+    pageWs.receive(state({program: {build: 0, commit: "04e9c2c7", dirty: true, version: "unnumbered+04e9c2c7.dirty"}}));
+    check(`an unnumbered build from changed sources ("${versionLine()}"; 1 = yes)`,
+          yes(versionLine() === " · soundcardlab, an unnumbered build (04e9c2c7, changed sources)"), 1, 0);
+    pageWs.receive(state());
     const before = pageWs.sent.length;
     E["in-mode"].value = "exclusive";
     E["in-mode"].fire("change");

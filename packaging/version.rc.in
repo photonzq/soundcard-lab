@@ -1,0 +1,31 @@
+// The version resource of a program of the package (scm_version.cmake, scm_version_resource; notes/framework/
+// framework_plan.md, Section 38.12): the build number as the fourth part of the versions, the version text as the
+// product version. Configured by CMake for each program; not edited by hand.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,0,0,@SCM_RC_BUILD@
+PRODUCTVERSION 0,0,0,@SCM_RC_BUILD@
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "@SCM_RC_DESCRIPTION@"
+            VALUE "FileVersion", "@SCM_RC_VERSION@"
+            VALUE "InternalName", "@SCM_RC_FILENAME@"
+            VALUE "OriginalFilename", "@SCM_RC_FILENAME@"
+            VALUE "ProductName", "soundcardlab"
+            VALUE "ProductVersion", "@SCM_RC_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

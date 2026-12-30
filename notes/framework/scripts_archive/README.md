@@ -3913,6 +3913,11 @@ script, the numbers computed for the chapters, and their commits.
 |---|---|---|
 | `build_number/section38_12.md` | The text of plan Section 38.12, as `commit_section38_12.py` puts it into the plan. | Historical |
 | `build_number/commit_section38_12.py` | Section 38.12, the scripts and these rows, committed through a temporary index. | Historical |
+| `build_number/edit_build_number.py` | Section 38.12 as chosen: the version module in the top-level, engine and gateway CMake files, the Windows version resources, the state's `program`, the Settings line, the APK's version. | Historical |
+| `build_number/edit_build_number_checks.py` | `main_check.cpp` reads the state's `program`, `settings_check.js` the Settings line. | Historical |
+| `build_number/edit_build_number_notes.py` | Section 38.12's choices and what was built, interfaces.md (the state's `program`, the gateway's version) and BUILDING.md (the version). | Historical |
+| `build_number/linux_package_apk_run.sh` | On the Linux test computer, the package and the APK of an export with `SCM_BUILD_NUMBER` and `SCM_COMMIT` given, the package installed under its archive's name. | Logs, package and APK |
+| `build_number/commit_build_number.py` | These, committed through a temporary index. | Historical |
 
 ## The FRA page's picture bar (`fra_picture_bar/`, plan Section 170.10)
 

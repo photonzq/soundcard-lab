@@ -7841,7 +7841,57 @@ full clone; the commit's hash names it everywhere.
 
 The number is found where the sources are a repository (`git rev-list --count HEAD`, `git rev-parse --short=8 HEAD`)
 and given where they are not, and the archive's name, the `VERSION` file, `soundcardlab --version`, the presets'
-`program`, the state message and the APK's version name are all made from that one pair. Nothing is built yet.
+`program`, the state message and the APK's version name are all made from that one pair.
+
+**The user's choices.** B1 (b), the number and the commit, 0.1.0 dropped; B2 (a), the builder gives both where the
+sources are no repository; B3, the Windows version resources; B4 (a), a line in the Settings dialog; and with them B5,
+the Android gateway built with the same pair, so that the pages served from the phone name the APK's build; and B6
+(b), asked once the first builds were made, only a change to the program's sources marks a build `.dirty`.
+
+**Which changes mark a build `.dirty` (case B6).** The first development builds from the shared checkout read back
+`.dirty` although the question was only whether their programs were the commit's: `git describe --dirty`, the test the
+version used before, counts a change to any tracked file, and the checkout held other sessions' notes in progress and
+five figure PDFs that git sees as changed only through the sizes of the Drive's placeholders. Three cases were put to
+the user: (a) any tracked change, as before; (b) a change to the program's sources only; (c) no mark at all, the commit
+alone. The user chose (b). The program's sources are the files the programs, the package and the APK are built from:
+the top-level `CMakeLists.txt` and `CMakePresets.json`, `LICENSE` and `licenses/`, `packaging/`, `engine/` and
+`gateway/` without their `checks/`, `launcher/`, `frontend/web/` and `frontend/examples/` (both installed in the
+package), `android/` and `build_android.sh`. A file git does not track is not counted, as with `git describe --dirty`.
+The APK's version name already tested a list of the same kind for its `-modified` (`engine gateway android frontend
+packaging`, files git does not track included).
+
+**As built.**
+
+- `packaging/scm_version.cmake` finds the pair when a build folder is configured: `SCM_BUILD_NUMBER`, `SCM_COMMIT` (8
+  digits), `SCM_DIRTY` (`git status` over the program's sources of case B6, from the repository's root and without
+  git's optional locks) and `SCM_VERSION`, `1920+6b832661`, `.dirty` after it for such changes, `unnumbered` without
+  a number (`unnumbered+H` with the commit alone). A value given as a CMake option or an environment variable of the
+  same name wins over git's. The top-level `CMakeLists.txt` takes it, and the engine's and the gateway's when they
+  are built alone; `project()` carries no version any more, and CPack's version is the build number, the archive's
+  name carrying the whole version: `soundcardlab-1920-6b832661-windows-x64.zip`.
+- `scm_version_resource` gives `soundcardlab.exe`, the engine, the gateway and the recorder a version resource from
+  `packaging/version.rc.in`: file and product version 0.0.0.N (0 past 65535) and the version text, which the built
+  programs read back as `1970+f794c35d.dirty` in a development build from the shared checkout, whose program files
+  this work had changed before its commit.
+- The gateway compiles in `SCM_PROGRAM_BUILD`, `SCM_PROGRAM_COMMIT` and `SCM_PROGRAM_DIRTY` beside
+  `SCM_PROGRAM_VERSION` and sends them in the state message as `program`, `{build, commit, dirty, version}`
+  (interfaces.md, Section 8, the `state` row). The Settings dialog writes after its Licences link
+  " · soundcardlab build 1920 (6b832661)", with ", changed sources" inside the brackets for a build from changed
+  sources and ", an unnumbered build" without a number.
+- `android/build_apk.sh` takes the number from `--version-code`, else `SCM_BUILD_NUMBER`, else git, and the commit from
+  `SCM_COMMIT`, else git, and exports both for `build_android.sh`, so that the gateway inside names the same build;
+  the APK's version name is `1920+6b832661` by default, no longer the commit alone with `-modified`, and its `.dirty`
+  comes from the same list of the program's sources.
+- The builds from exports on the Linux test computer give the pair from the repository they export from
+  (`scripts_archive/build_number/linux_package_apk_run.sh`), and the installed package takes its archive's name.
+- Checks: `main_check` reads the state's `program` against the build's values and the version against the number and
+  the commit (five checks); `settings_check.js` the Settings line for a numbered build, an unnumbered one from changed
+  sources, and a state without `program`; `preset_check` the version's presence, as before; the package checks still
+  compare `soundcardlab --version` with `VERSION`. On Windows the engine, the gateway and the recorder built with it
+  carry the version resource, `main_check` (1077 checks) and all 36 page checks pass, with no compiler warning. In
+  the shared checkout the test of case B6 listed the program files changed and none of the checks, the notes or the
+  five figure PDFs that git also saw as changed; the APK script's test, run alone there, gave `.dirty` as the CMake
+  module did.
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 

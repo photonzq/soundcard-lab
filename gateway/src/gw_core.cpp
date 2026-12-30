@@ -823,6 +823,14 @@ static std::string state_message() {
 #else
     jset_str(d, m, "platform", "linux");
 #endif
+    // the program's build (framework_plan.md, Section 38.12; interfaces.md, Section 8.3): its build number, 0 when
+    // not known, its commit, "" when not known, whether its sources held changes, and its version text
+    yyjson_mut_val* program = yyjson_mut_obj(d);
+    jset_int(d, program, "build", SCM_PROGRAM_BUILD);
+    jset_str(d, program, "commit", SCM_PROGRAM_COMMIT);
+    jset_bool(d, program, "dirty", SCM_PROGRAM_DIRTY != 0);
+    jset_str(d, program, "version", SCM_PROGRAM_VERSION);
+    jset_val(d, m, "program", program);
     jset_str(d, m, "status", G->status);
     jset_str(d, m, "level", G->level);
     jset_str(d, m, "status_detail", G->status_detail);

@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(soundcard_engine LANGUAGES C CXX)
 
+# The build's version (../packaging/scm_version.cmake; framework_plan.md, Section 38.12), for the engine's Windows
+# version resource: the package's when built as part of it, else found here.
+if(NOT DEFINED SCM_VERSION)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/scm_version.cmake")
+    scm_version("${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -207,6 +214,7 @@ if(WIN32)
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
+    scm_version_resource(engine "soundcardlab engine")
     # the program's icon, the drawing with an E (packaging/make_icons.py; framework_plan.md, Section 177)
     include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/app_icon.cmake")
     scm_icon_resource(engine engine.ico)

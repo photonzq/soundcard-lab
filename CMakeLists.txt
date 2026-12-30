@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(soundcardlab VERSION 0.1.0 LANGUAGES C CXX)
+project(soundcardlab LANGUAGES C CXX)
 
 # The whole program as one build, for a package to redistribute (notes/framework/framework_plan.md, Section 38): the
 # engine, the gateway with its recorder, the launcher, the pages and the licences, installed into one folder that runs
@@ -11,16 +11,11 @@ project(soundcardlab VERSION 0.1.0 LANGUAGES C CXX)
 #   cmake --build --preset package-windows --target package    -> soundcardlab-<version>-<system>.zip (.tar.gz)
 
 # ---- the version: the project's, with the commit it was built from ---------------------------------------------------
-set(SCM_VERSION "${PROJECT_VERSION}")
-find_package(Git QUIET)
-if(GIT_FOUND)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --dirty --abbrev=7
-                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE scm_describe
-                    OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE scm_describe_result ERROR_QUIET)
-    if(scm_describe_result EQUAL 0 AND scm_describe)
-        set(SCM_VERSION "${PROJECT_VERSION}+${scm_describe}")
-    endif()
-endif()
+# The build number and the commit, "1919+04e9c2c7" (packaging/scm_version.cmake; framework_plan.md, Section 38.12):
+# given as -DSCM_BUILD_NUMBER and -DSCM_COMMIT, or the environment variables of those names, where the sources are no
+# repository, else from git. The engine, the gateway and the launcher take the same.
+include(packaging/scm_version.cmake)
+scm_version("${CMAKE_CURRENT_SOURCE_DIR}")
 message(STATUS "Package version ${SCM_VERSION}")
 
 # ---- runtimes linked into the programs, so that the package needs nothing installed ----------------------------------
@@ -179,7 +174,7 @@ endif()
 
 # ---- the archive -----------------------------------------------------------------------------------------------------
 set(CPACK_PACKAGE_NAME "soundcardlab")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_VERSION "${SCM_BUILD_NUMBER}")  # the build number; the archive's name carries the whole version
 if(WIN32)
     set(scm_system "windows-x64")
     set(CPACK_GENERATOR "ZIP")

@@ -340,6 +340,18 @@ into that folder's `src` with Windows' own `curl` and checks with `certutil`.
 `packaging/build_deps_linux.sh` into `~/soundcard-deps/install` (it downloads with wget or curl). The package runs on
 distributions whose glibc is at least as new as the build computer's, so an older build computer reaches more systems.
 
+**The version.** A package is named by its build number and the commit it was built from,
+`soundcardlab-1920-6b832661-windows-x64.zip`: the number of commits of that commit's history (`git rev-list --count
+HEAD`), which every later commit on main raises, and the commit's first eight hexadecimal digits
+(`packaging/scm_version.cmake`; `notes/framework/framework_plan.md`, Section 38.12). Changes not committed to the
+program's sources add `.dirty`; changes to the notes, the checks or the documents at the root do not. The same pair,
+`1920+6b832661`, is the package's `VERSION` file and `soundcardlab --version`, the Windows
+programs' version resource (the number as the fourth part of the file version, 0.0.0.1920, in the file's
+Properties), the gateway's version in the presets it saves and in the Settings dialog of every page, and the Android
+app's version code and name. Built from a copy of the sources that is no git repository (an export), a build needs both
+given, as the environment variables `SCM_BUILD_NUMBER` and `SCM_COMMIT` or as CMake options of those names; without
+them it is named `unnumbered`.
+
 **Debug files.** With `--debug-files` either script also compiles the programs with debug information (CMake's
 option `SCM_DEBUG_FILES`, off by default while the program still changes quickly) and writes beside the package
 `soundcardlab-<version>-<system>-debug.tar.gz` (`.zip` on Windows): each program's debug information in the package's
@@ -485,11 +497,14 @@ These steps were followed on Ubuntu 24.04 LTS with the versions named; a newer r
    trial build strips the debug information only, which keeps the function names in Android's crash reports. Either
    way the libraries as built go beside the APK, into `soundcardlab.symbols/`, so that a crash's addresses can be named
    afterwards (`ndk-stack`, `llvm-symbolizer`). The version code, by which Android orders two builds and installs an
-   update only over a lower one, is the number of commits of the tree's history (`git rev-list --count HEAD`) for every
-   build; `--version-code` gives another, and a tree that is no repository needs it for a release. The app shows the
-   tree's git commit as its version name, with "-modified" where the tree differs from it, or the source stamp where
-   the tree is no repository; `--version-name` gives another. `--app-id` gives another application id than
-   `org.soundcardlab`, `--keystore` another key, and `--out` another path for the APK.
+   update only over a lower one, is the build number, the number of commits of the tree's history (`git rev-list
+   --count HEAD`) for every build; `--version-code` or the environment's `SCM_BUILD_NUMBER` gives another, and a tree
+   that is no repository needs one of them for a release. The app's version name is the build's version as the
+   packages name it, `1920+6b832661` (`.dirty` for changes to the program's sources), the commit taken from
+   `SCM_COMMIT` where the tree is no repository, or the source stamp where neither is known; `--version-name` gives
+   another. The pair goes on to `build_android.sh`, so that the gateway inside names the same build on the pages.
+   `--app-id` gives another application id than `org.soundcardlab`, `--keystore` another key, and `--out` another path
+   for the APK.
 
 ### Installing the APK and running from adb's shell
 

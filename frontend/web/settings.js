@@ -294,7 +294,7 @@
             '<p id="shutdown-msg" class="small msg-line"></p>' +
             // the licences that the package carries, copied into the pages by its build (framework_plan.md, 166.8)
             '<p class="small"><a id="hdr-licences" href="/static/licenses/index.html" target="_blank" ' +
-            'rel="noopener">Licences</a></p>' +
+            'rel="noopener">Licences</a><span id="hdr-version"></span></p>' +
             '<div class="buttons dialog-buttons"><button id="hdr-settings-close" type="button">Close</button></div>' +
             '</dialog>' +
             // the load window and the report window (framework_plan.md, Section 86.13): not modal, Close or Escape
@@ -476,8 +476,16 @@
     // line of its own for 6 s (ui_audit.md, MAIN-4).
     let refreshAsked = null, refreshNote = null;
 
+    // The program's build, after the Licences link (framework_plan.md, Section 38.12): "soundcardlab build 1919
+    // (04e9c2c7)", ", changed sources" for a build from sources not committed, ", an unnumbered build" without a number.
+    function versionText(p) {
+        if (!p || typeof p !== "object") return "";
+        const commit = p.commit ? ` (${p.commit}${p.dirty ? ", changed sources" : ""})` : "";
+        return " · soundcardlab" + (p.build > 0 ? ` build ${p.build}` : ", an unnumbered build") + commit;
+    }
     function showState(m) {
         if (!dlg) return;
+        put($("hdr-version"), "textContent", versionText(m.program));
         const dv = m.devices || {inputs: [], outputs: []};
         const linux = onLinux(m), android = onAndroid(m);
         wordModes(platformOf(m));
