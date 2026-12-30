@@ -12,6 +12,7 @@
 #include "app_recorder.h"
 #include "file_io.h"  // fopen_path
 #include "gw.h"
+#include "instance.h"  // gw_instance: the recorder started for this gateway's instance (Section 179.5)
 #include "main_page.h"
 #include "modules.h"
 #include "record_files.h"
@@ -205,6 +206,10 @@ Json running() {
         yyjson_val* src = yyjson_doc_get_root(doc.get());
         const uint64_t pid = yyjson_get_uint(yyjson_obj_get(src, "pid"));
         if (pid == 0 || pid > UINT32_MAX) continue;
+        // this gateway's instance alone: a recorder writes its instance into its status, and one without it (a
+        // recorder before framework_plan.md, Section 179.5) served instance 1
+        yyjson_val* inst = yyjson_obj_get(src, "instance");
+        if ((yyjson_is_uint(inst) ? yyjson_get_uint(inst) : 1) != gw_instance()) continue;
         yyjson_mut_val* row = yyjson_mut_arr_add_obj(d, rows);
         const std::string folder = str(src, "dir");
         jset_int(d, row, "pid", static_cast<int64_t>(pid));
@@ -493,6 +498,8 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     } else if (est.seconds) {
         command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
     }
+    if (gw_instance() > 1)  // the engine of this gateway's instance (framework_plan.md, Sections 148 and 179.5)
+        command += L" --instance " + std::to_wstring(gw_instance());
     PROCESS_INFORMATION child{};
     const bool launched = inherited && CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
         DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
@@ -539,6 +546,10 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     } else if (est.seconds) {
         args.push_back("--seconds");
         args.push_back(py_format_g(*est.seconds, 6));
+    }
+    if (gw_instance() > 1) {  // the engine of this gateway's instance (framework_plan.md, Sections 148 and 179.5)
+        args.push_back("--instance");
+        args.push_back(std::to_string(gw_instance()));
     }
 #if defined(__ANDROID__)
     // Inside the app the recorder is the app's recorder service, not a program beside the gateway, whose executable

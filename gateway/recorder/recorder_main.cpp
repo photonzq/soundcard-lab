@@ -3,7 +3,7 @@
 // input, output or both in a process of its own, with the same command line, files, status and ways to stop.
 //
 //     recorder [--streams input,output] [--seconds T] [--pre S] [--dir DIR] [--name NAME]
-//              [--queue-seconds Q] [--poll-ms P]
+//              [--queue-seconds Q] [--poll-ms P] [--instance K]
 //     recorder --trigger once|repeat --post A [--pre S] [--streams ...] [--dir DIR] [--name PREFIX] ...
 //     recorder --stop PID
 //     recorder --disarm PID
@@ -21,6 +21,10 @@
 // before its first trigger (as far as the ring reaches) to A seconds after its last, into files of its own,
 // PREFIX-YYYYMMDD-HHMMSS-N_<stream>.*, once or repeatedly. NAME.disarm in DIR, or `recorder --disarm PID`, starts no
 // new event and lets one that runs finish; a stop ends the event that runs and the recorder.
+//
+// --instance K attaches the recorder to the engine of instance K (framework_plan.md, Sections 148 and 179.5), which
+// the gateway of an instance from 2 on passes, and writes K into its status, so that only that instance's gateway
+// lists it. The Android app runs instance 1 alone, so there the option is taken and never given.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -33,6 +37,7 @@
 #include <vector>
 
 #include "engine_link.h"
+#include "instance.h"  // gw_set_instance, gw_instance: the engine's instance (--instance)
 #include "record_files.h"
 #include "recorder_core.h"
 #include "trigger_events.h"
@@ -141,8 +146,10 @@ static int usage_error(const std::string& err) {
     std::fprintf(stderr,
                  "usage: recorder [--streams STREAMS] [--seconds SECONDS] [--pre PRE] [--dir DIR] [--name NAME]\n"
                  "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS] [--stop PID]\n"
+                 "                [--instance INSTANCE]\n"
                  "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
                  "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+                 "                [--instance INSTANCE]\n"
                  "       recorder --disarm PID\n"
                  "       recorder --export SIDECAR [--format {auto,wav,rf64}] [--out OUT]\n"
                  "recorder: error: %s\n",
@@ -155,9 +162,10 @@ static int usage_error(const std::string& err) {
 static void print_help() {
     std::fputs(
         "usage: recorder [--streams STREAMS] [--seconds SECONDS] [--pre PRE] [--dir DIR] [--name NAME]\n"
-        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS] [--instance INSTANCE]\n"
         "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
         "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "                [--instance INSTANCE]\n"
         "       recorder --stop PID\n"
         "       recorder --disarm PID\n"
         "       recorder --export SIDECAR [--format {auto,wav,rf64}] [--out OUT]\n\n"
@@ -182,6 +190,18 @@ static void print_help() {
         "  --queue-seconds Q    seconds of audio the queue in memory may hold while the disk is slow\n"
         "                       (default 60)\n"
         "  --poll-ms P          the interval at which the recorder copies new frames (default 30)\n"
+#if defined(_WIN32)
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is Local\\scm-engine-K; the status names it, so that only that instance's\n"
+        "                       gateway lists the recorder; the gateway of an instance from 2 on passes its own\n"
+#elif defined(__ANDROID__)
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is /scm-<uid>-engine-K; the app runs instance 1 alone\n"
+#else
+        "  --instance K         the instance whose engine it records, 1 to 100 (default 1), whose directory from 2\n"
+        "                       on is /scm-<uid>-engine-K; the status names it, so that only that instance's\n"
+        "                       gateway lists the recorder; the gateway of an instance from 2 on passes its own\n"
+#endif
         "  --trigger once|repeat  armed on the engine's recording trigger, which a page sets: each event from\n"
         "                       PRE seconds before its first trigger to POST seconds after its last, into\n"
         "                       PREFIX-YYYYMMDD-HHMMSS-N_<stream>.*, once or repeatedly\n"
@@ -205,6 +225,16 @@ static void print_help() {
         "(else ~/.local/state) hold its status, so that a gateway finds it.\n";
 #endif
     std::fputs(status, stdout);
+}
+
+// A whole number as argparse's type=int reads it (py_int_of on the option's text); false when the text is none.
+static bool int_text(const std::string& text, int64_t* out) {
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_doc* sd = yyjson_mut_val_imut_copy(yyjson_mut_strcpy(md, text.c_str()), nullptr);
+    const bool ok = py_int_of(yyjson_doc_get_root(sd), out);
+    yyjson_doc_free(sd);
+    yyjson_mut_doc_free(md);
+    return ok;
 }
 
 // A float option (argparse's type=float); false with argparse's message.
@@ -333,6 +363,7 @@ static yyjson_mut_val* status_obj(yyjson_mut_doc* d, const std::string& name, co
     yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
     yyjson_mut_obj_add_strcpy(d, o, "name", name.c_str());
     yyjson_mut_obj_add_strcpy(d, o, "dir", folder.c_str());
+    yyjson_mut_obj_add_uint(d, o, "instance", gw_instance());  // only this instance's gateway lists it (--instance)
     yyjson_mut_val* arr = yyjson_mut_obj_add_arr(d, o, "streams");
     for (Recording& x : *recs) yyjson_mut_arr_append(arr, rec_status(x.r, d));
     return o;
@@ -502,6 +533,7 @@ static yyjson_mut_val* armed_status(yyjson_mut_doc* d, Armed* a, bool final_stat
     yyjson_mut_obj_add_uint(d, o, "pid", own_process_id());
     yyjson_mut_obj_add_strcpy(d, o, "name", a->name.c_str());
     yyjson_mut_obj_add_strcpy(d, o, "dir", a->folder.c_str());
+    yyjson_mut_obj_add_uint(d, o, "instance", gw_instance());  // only this instance's gateway lists it (--instance)
     yyjson_mut_val* arr = yyjson_mut_obj_add_arr(d, o, "streams");
     ArmedEvent* e = !a->events.empty() ? a->events.back() : !a->draining.empty() ? a->draining.back() : nullptr;
     if (e != nullptr)
@@ -1263,7 +1295,8 @@ int main(int argc, char** argv) {
                                 {"--dir", "", false},     {"--name", "", false},          {"--queue-seconds", "", false},
                                 {"--poll-ms", "", false}, {"--stop", "", false},          {"--export", "", false},
                                 {"--format", "", false},  {"--out", "", false},           {"--help", "", false},
-                                {"--trigger", "", false}, {"--post", "", false},          {"--disarm", "", false}};
+                                {"--trigger", "", false}, {"--post", "", false},          {"--disarm", "", false},
+                                {"--instance", "", false}};
     std::vector<std::string> positional;
     std::string err;
     for (const std::string& a : args)
@@ -1273,6 +1306,15 @@ int main(int argc, char** argv) {
         }
     if (!parse_args(args, &opts, &positional, &err)) return usage_error(err);
     if (!positional.empty()) return usage_error("unrecognized arguments: " + positional[0]);
+    // --instance K: the engine of instance K and its gateway's list (framework_plan.md, Sections 148 and 179.5), set
+    // before anything attaches to the engine
+    if (const Option* in = opt(&opts, "--instance"); in->seen) {
+        int64_t k = 0;
+        if (!int_text(in->value, &k))
+            return usage_error("argument --instance: invalid int value: " + py_repr_str(in->value));
+        if (k < 1 || k > 100) return usage_error("argument --instance: the instance must be from 1 to 100");
+        gw_set_instance(static_cast<unsigned>(k));
+    }
     if (opt(&opts, "--export")->seen) return export_main(&opts);
     return record_main(&opts);
 }

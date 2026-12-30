@@ -75,6 +75,7 @@ python frontend/recorder/record.py --streams input,output --seconds 10 --pre 2
 | `--name NAME` | Base name of the files | `rec-` and the local date and time |
 | `--queue-seconds Q` | Seconds of audio the queue in RAM may hold while the disk is slow | 60 |
 | `--poll-ms P` | Interval at which the recorder copies new frames | 30 |
+| `--instance K` | The instance of the program whose engine it records, 1 to 100; the gateway of an instance from 2 on passes its own | 1 |
 | `--stop PID` | Stop the recorder running as process `PID` and exit | |
 
 A recording without `--seconds` ends in one of four ways, whichever comes first:

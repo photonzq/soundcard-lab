@@ -4924,7 +4924,7 @@ listing also shows names of up to 80 such characters, so that files named by oth
 
 ```
 recorder.exe [--streams input|output|input,output] [--seconds T] [--pre S]
-             [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P]
+             [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P] [--instance K]
 ```
 
 `--streams` chooses the streams (default `input`); `--seconds` the length (default: until stopped); `--pre` how far in
@@ -4933,7 +4933,8 @@ the past the recording starts, limited to what the ring still holds (`recording.
 and time); `--queue-seconds` the queue in RAM (default 60 s); `--poll-ms` the copy interval (default 30 ms). It exits
 with 0 after a recording, and with 1 if no engine runs or the engine has no stream of the kind asked for. A gateway
 that wants the recording to outlive it starts the process detached, in a process group of its own and without a
-console window.
+console window. `--instance K` (1 to 100, default 1) attaches the recorder to the engine of instance K
+(framework_plan.md, Sections 148 and 179.5), and the gateway of an instance from 2 on passes its own.
 
 **Its files.** For each stream, `DIR/NAME_input.f32` or `NAME_output.f32` (interleaved 32-bit float frames,
 little-endian; frame $k$ is engine index first $+\,k$; missed frames are zeros), `.blocks` (the stream's 32-byte block
@@ -5006,7 +5007,9 @@ microsecond), and `first_frame_packets` (how many packets gave it).
   JavaScript reader takes `first_frame_utc`.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
-`%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
+`%LOCALAPPDATA%`, hold `pid`, `name`, `dir`, `instance` (the engine's instance: a gateway lists only the recorders of
+its own instance, and takes a status without it as instance 1) and, for each stream, `file`, `frames`, `next_index`,
+`frames_missed`,
 `queue_seconds`, `ended` (null while recording, otherwise one of `complete`, `stopped`, `engine stopped`,
 `stream reopened`, `write error`) and `error`. The second file is removed when the process exits, so the files in that
 folder list the recorders that are running; a file whose process no longer exists is left by a recorder that was
@@ -5215,7 +5218,7 @@ of each other count as one burst. Records that left the slot's ring before they 
 
 ```
 recorder.exe --trigger once|repeat --post A [--pre S] [--streams ...] [--dir DIR] [--name PREFIX]
-             [--queue-seconds Q] [--poll-ms P]
+             [--queue-seconds Q] [--poll-ms P] [--instance K]
 recorder.exe --disarm PID
 ```
 
