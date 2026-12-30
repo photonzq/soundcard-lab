@@ -4115,3 +4115,13 @@ script, the numbers computed for the chapters, and their commits.
 | `web_release_share.py` | A package's zip split by part: the programs, the pages' scripts, the rest of the pages and the rest, each unpacked and compressed, with its share of the entries. Argument: the package's `.zip`. | Its printed lines, in Section 43.5 |
 | `release_minify/section43_5.md` | The text of plan Section 43.5 as inserted. | Historical |
 | `release_minify/commit_section43_5.py` | Section 43.5 and these rows committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The gateway's streams written with stdio (`stdio_streams/`, plan Section 178.8)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `stdio_streams/edit_stdio.py` | The six gateway sources' file and string streams written with stdio through `gateway/src/file_io.h` (branch `stdio-streams`). Argument: the repository root. | Historical |
+| `stdio_streams/stdio_sizes_nuc.sh` | On the Linux test computer, the Linux package and the Android libraries of two exported commits, before and after, then the programs' sizes, the Android libraries stripped and compressed, and their locales' and streams' share. Arguments: the work folder, the Android HOME, and each commit's build number and hash. | `<work>/logs/sizes.txt`; Table 409 |
+| `stdio_streams/fig_stdio_sizes.py` | Figure 521, how much smaller each program and archive became, as bars in kB, from the sizes written in it. | `figures/framework_stdio_sizes.png` |
+| `stdio_streams/section178_8.md` | The text of plan Section 178.8 as appended. | Historical |
+| `stdio_streams/commit_section178_8.py` | Section 178.8, these rows, the scripts and Figure 521 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
