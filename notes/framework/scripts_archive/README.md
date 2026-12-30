@@ -3888,6 +3888,8 @@ script, the numbers computed for the chapters, and their commits.
 | `manual_chapters/review_fixes_rest.py` | The corrections of the three REST sections after their independent reviews against the code, each passage between a unique start and the first end after it replaced; chapters named as arguments, all three by default. Run in `notes/manual`. | Historical |
 | `manual_chapters/reflow_rest_sections.py` | Rewraps to 120 characters the REST sections' paragraphs and list items that the corrections left with longer lines, never breaking an inline code span; the words stay as they were. Run in `notes/manual`. | Historical |
 | `manual_chapters/commit_rest_sections.py` | The commit of the REST sections, their corrections, the source map's rows and findings, and these scripts, through `../si_prefix/commit_si_prefix.py`'s review and commit with its own lists of files. Run from the repository's root. | Historical |
+| `manual_chapters/commit_wrap_fix.py` | The commit that wrapped Chapter 5's paragraph on typing numbers at 120 characters, after `manual_check.py` found a line of 208 left by a hand edit; HEAD's blob with that one change. Run from the repository's root. | Historical |
+| `manual_chapters/commit_wrap_archive.py` | The commit of `commit_wrap_fix.py` and its row, through `../si_prefix/commit_si_prefix.py`'s review and commit. Run from the repository's root. | Historical |
 
 ## The Lock-in page's Auto phase line and statistics bubble (`lockin_reply_lines/`, plan Sections 58.1 to 58.4 and 103.5)
 
