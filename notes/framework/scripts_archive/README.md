@@ -4048,3 +4048,4 @@ script, the numbers computed for the chapters, and their commits.
 | `package_size/fig_program_sizes.py` | Figure 519, the three programs as stacked bars by library group, from the maps. Argument: the folder. | `figures/framework_program_sizes.png` |
 | `package_size/section178.md` | The text of plan Section 178 as appended. | Historical |
 | `package_size/commit_section178.py` | Section 178, these rows and the git-ignore line, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `package_size/commit_section178_text.py` | Plan Section 178 replaced by `section178.md`, for edits of its text that add no numbered item, committed through a private index from HEAD's text with a message file; adds this row once. Arguments: `prepare MSG`, `finish MSG`. Run from the repository's root. | Historical |
