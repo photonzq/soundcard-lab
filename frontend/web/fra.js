@@ -2609,14 +2609,17 @@ function nyquistCurves() {
     };
     const curvesOf = (r, colour, picked, fitted) => {
         const f = r.rows[0], stepped = !fitted && r.method !== "impulse";
+        // a dot at each point of a stepped sine, none at an external result's FFT bins, often thousands, which the
+        // plots draw as lines (framework_plan.md, Section 176.12)
+        const dotted = stepped && !r.external;
         if (relative) {
             const rel = relativeTo(r, curve);
-            return [{f, ...parts(rel.db, rel.deg), colour, dash: fitted, dots: stepped, main: picked, labelled: picked}];
+            return [{f, ...parts(rel.db, rel.deg), colour, dash: fitted, dots: dotted, main: picked, labelled: picked}];
         }
         const dual = stepped && r.reference >= 0, sc = gainScale(r);
         return (dual ? [[1, 2], [3, 4]] : [[1, 2]]).map(([g, ph], i) => ({
             f, ...parts(r.rows[g].map(v => (Number.isFinite(v) ? v + sc.db : null)), r.rows[ph]), colour,
-            dash: fitted || i === 1, dots: stepped && i === 0, main: picked && i === 0, labelled: picked && i === 0,
+            dash: fitted || i === 1, dots: dotted && i === 0, main: picked && i === 0, labelled: picked && i === 0,
         }));
     };
     // a fit of the list solid inside its band and dashed or not drawn outside it, as on the plots (splitFit); its
@@ -2817,7 +2820,9 @@ function drawResponse(due) {
                     }
                     return [{f, v, colour, dash: fitted, hollow: false, label: tag, swept: rSwept}];
                 }
-                const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
+                // H2 (and H_r) beside H1 decided from the method alone: an external result, drawn as lines (rSwept),
+                // has both (framework_plan.md, Section 176.12); a fit and an impulse method draw one curve
+                const rDual = r.reference >= 0 && !fitted && r.method !== "impulse", sc = gainScale(r);
                 const anchorR = phaseAnchor(r, f);
                 return item.rows.slice(0, rDual ? (hasHr(r) ? 3 : 2) : 1).flatMap((row, i) => {
                     const chTag = tag + (rDual ? ESTIMATOR_TAGS[i] : "");
@@ -2900,9 +2905,12 @@ function drawResponse(due) {
             // the list (the user's choice); the distortion plot's traces keep their own colours, one per harmonic
             const own = (item.id === "snr" || item.id === "coherence" || item.id === "drive") && last ?
                 cssVar(historyColourVar(last.id)) : null;
+            // an external result's FFT bins, often thousands, as a line without markers, as the magnitude draws
+            // them (framework_plan.md, Section 176.12)
+            const lines = swept || !!result.external;
             series = rowIndices.map((row, i) => ({
                 f: frequencies, v: (item.id === "snr" ? snrValues(result) : rows[row]) ?? [],  // a row it lacks: none
-                colour: own ?? cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept,
+                colour: own ?? cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept: lines,
                 label: item.labels ? item.labels[i] : (dual && rowIndices.length > 1 ? "H" + (i + 1) + " " : ""),
             }));
             if (item.id === "drive") {

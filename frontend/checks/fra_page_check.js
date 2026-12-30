@@ -32,7 +32,11 @@
 //   impulse plots, following their Scale, Smoothing, View and Wrap,
 // - H_r, the third estimate of a run with a reference input (framework_plan.md, Section 175.7): at the cursor, on the
 //   magnitude picture's Shown line, in the CSV after the coherence, and divided by its own gain at 1 kHz by the 1k Norm
-//   switch; none for a run without its rows.
+//   switch; none for a run without its rows,
+// - the external mode (framework_plan.md, Sections 176.8 to 176.12): no output ticked, its fields and the reasons Run
+//   is disabled, a free run's start, status line and result bar, its result's curves (H1 solid and H2 dashed and no
+//   H_r on the magnitude and the phase, one curve on the coherence and the SNR, all without markers, and no dots in
+//   the Nyquist pop-up), and the External trigger's hits and window.
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -2368,6 +2372,21 @@ process.exitCode = failed.length ? 1 : 0;
               bar.includes("1 break") ? 1 : 0, 1, 0);
         check("  kept with its counts under external, which draws it as lines without markers (1 = yes)",
               run("(() => { const r = FraHistory.last().result; return !!r.external; })()") ? 1 : 0, 1, 0);
+        // its curves (framework_plan.md, Section 176.12): H1 solid and H2 dashed, tagged for the readout, and no H_r,
+        // whose rows it leaves empty; one curve on the coherence and on the SNR; every one a line without markers
+        if (run("!!FraHistory.ref()")) run("FraHistory.toggleRef(FraHistory.ref().id)");
+        $("phase-kind").value = "measured";
+        run("drawResponse(new Set(plots.map(item => item.id)))");
+        const curves = id => JSON.stringify(run(`(() => { const s = plots.find(item => item.id === "${id}").prepared;
+            return ((s && s.series) || []).map(c => [c.label, !!c.dash, !!c.swept]); })()`));
+        for (const id of ["magnitude", "phase"])
+            checkText(`  its ${id} curves: H1 solid and H2 dashed, both without markers, no Hr`, curves(id),
+                      JSON.stringify([["H1 ", false, true], ["H2 ", true, true]]));
+        for (const id of ["coherence", "snr"])
+            checkText(`  its ${id} curve: one, without markers`, curves(id), JSON.stringify([["", false, true]]));
+        const ny = run("nyquistCurves()").map(c => [!!c.dash, !!c.dots]);
+        checkText("  the Nyquist pop-up: H1 solid and H2 dashed, no dot at each bin", JSON.stringify(ny),
+                  JSON.stringify([[false, false], [true, false]]));
         // the External trigger: Hits averaged and the Window time constant, and their problems in the engine's words
         $("method").value = "impulse";
         $("excitation").value = "6";

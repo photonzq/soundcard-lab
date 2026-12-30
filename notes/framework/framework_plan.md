@@ -49356,14 +49356,25 @@ The rest of the page decides from the method alone and takes the result as a two
 shows the legend and the Coherence plot, and `saveResultCsv` writes H2's columns. The page check's 19 checks of the
 external mode (176.11) cover the setup, the status line and the result bar, not the plots' series.
 
-**The fix, not made.** The two-input drawing would again be decided from the method alone, as before 176.11, with
-`rDual = r.reference >= 0 && !fitted && r.method !== "impulse"`, and `rSwept` kept for the lines without markers. An
-external result would then draw H1 solid and H2 dashed and no $H_\mathrm{r}$, whose rows it leaves NaN, so that
-`hasHr` is false for it. A check in `fra_page_check.js` would draw an external two-input result and count its series
-and their tags.
+**Two more of the same kind.** The plots of the measurement picked last, among them the coherence and the SNR, set
+their markers from the method alone (`swept` in `prepare`), so that they drew a marker at each of an external
+result's FFT bins, where the manual's Chapter 9 says the coherence and the SNR are drawn as lines without markers. The
+Nyquist pop-up (`nyquistCurves`) put a dot at each point of H1 for every stepped result, an external one too, while
+the plots draw it as a line.
 
-**Status.** Open, for the user to decide. The manual's openings (commit 23ed8a31) give the line styles of a stepped
-sine with two inputs and say that a device excited from elsewhere has no $H_\mathrm{r}$, which holds either way.
+**The fix.** At the user's word, for H2 and, in the same commit, for the pop-up's dots, the two-input drawing is
+again decided from the method alone, as before 176.11:
+`rDual = r.reference >= 0 && !fitted && r.method !== "impulse"`, with `rSwept` kept for the lines without markers.
+An external result draws H1 solid and H2 dashed, both tagged for the readout, and no $H_\mathrm{r}$, whose rows it
+leaves NaN, so that `hasHr` is false for it. The coherence and the SNR draw it as a line without markers
+(`swept || !!result.external`), and the pop-up draws its H1 without a dot at each bin (`stepped && !r.external`); a
+stepped sine's curves keep their markers and dots. `fra_page_check.js` now draws the external result of its free run
+and compares the curves of the magnitude, phase, coherence and SNR plots and of the pop-up with these; it failed
+before the fix and passes after it.
+
+**Status.** Fixed in the program; not looked at in a browser. The manual needed no change: Chapter 9 already said
+that such a result is drawn with H1 and H2, the coherence and the SNR as lines without markers, and its opening
+(commit 23ed8a31) says that it has no $H_\mathrm{r}$.
 
 ## 177. The programs' icons: the Android drawing on the Windows programs, a letter for each helper, a Linux menu entry
 
