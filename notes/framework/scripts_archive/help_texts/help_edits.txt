@@ -1,0 +1,399 @@
+==== FILE engine/apps/engine_main.cpp
+<<<< OLD
+    uint32_t instance;          // --instance: this engine's instance, its directory and journal (Section 148); 1 first
+};
+>>>> NEW
+    uint32_t instance;          // --instance: this engine's instance, its directory and journal (Section 148); 1 first
+    bool help;                  // --help or -h: the help asked for, which ends the engine with exit code 0
+};
+==== END
+==== FILE engine/apps/engine_main.cpp
+<<<< FROM
+static void usage() {
+<<<< UPTO
+// A device option's value: an index among the direction's endpoints (a whole number), or else a word that an
+>>>> NEW
+// The help (--help or -h; an option the engine does not take prints it too, with exit code 2): the options that apply
+// on this system alone, each in this system's terms (framework_plan.md, Section 179): WASAPI's endpoints on Windows,
+// with ASIO's drivers where the build has ASIO; ALSA's PCMs on Linux; AAudio on Android. The option of the FFT wisdom
+// shows only where the FFT library measures its plans (FFTW), as the library says (fft_backend_measures).
+static const char* const kHelpDevices =
+    "usage: engine [options]\n"
+    "Opens the audio input and output, keeps them running, and serves the gateway, the recorder and scripts through\n"
+    "shared memory (notes/framework/interfaces.md). Ctrl+C stops it.\n"
+#if defined(_WIN32)
+    "  --capture-device D   capture endpoint: a word of its name or identifier, such as E2x2, or its index among\n"
+    "                       the active capture endpoints, from 0 (default: Windows' default endpoint)\n"
+    "  --render-device D    render endpoint, as --capture-device (default: Windows' default endpoint)\n"
+    "  --capture-shared     capture in shared mode, through Windows' audio engine beside other programs (default:\n"
+    "                       exclusive mode, the endpoint for the engine alone)\n"
+    "  --render-shared      render in shared mode, as --capture-shared\n"
+#elif defined(__ANDROID__)
+    "  --capture-device D   input device: a word of its name, its AAudio id, or its index in the device list, from\n"
+    "                       0 (default: the default input, which follows Android's routing); a program run from\n"
+    "                       adb's shell lists the default alone, since only the app can report the others\n"
+    "  --render-device D    output device, as --capture-device (default: the default output)\n"
+    "  --capture-shared     capture in AAudio's shared mode (default: exclusive mode, AAudio's MMAP path, which\n"
+    "                       falls back to shared mode where the phone does not grant it)\n"
+    "  --render-shared      render in AAudio's shared mode, as --capture-shared\n"
+#else
+    "  --capture-device D   capture PCM for exclusive mode: a word of a card PCM's identifier or name, such as E2x2\n"
+    "                       for hw:CARD=E2x2,DEV=0, or its index in the device list, from 0 (default: the first\n"
+    "                       card's PCM)\n"
+    "  --render-device D    render PCM, as --capture-device\n"
+    "  --capture-shared     capture through the PCM \"default\", which the sound server (PipeWire or PulseAudio)\n"
+    "                       usually serves, beside other programs (default: exclusive mode, a card's PCM for the\n"
+    "                       engine alone)\n"
+    "  --render-shared      render through the PCM \"default\", as --capture-shared\n"
+#endif
+    "  --capture-exclusive | --render-exclusive  exclusive mode again (the default; overrides a shared option)\n";
+
+static const char* const kHelpTiming =
+#if defined(_WIN32)
+    "  --rate HZ            the rate asked of an endpoint in exclusive mode, 8000 to 768000 (default: the\n"
+    "                       endpoint's mix rate, which Windows' sound settings set as its default format)\n"
+#elif defined(__ANDROID__)
+    "  --rate HZ            the rate asked of AAudio, 8000 to 768000 (default: the device's own)\n"
+#else
+    "  --rate HZ            the rate asked of the PCM, 8000 to 768000: exactly in exclusive mode, the nearest the\n"
+    "                       sound server takes in shared mode (default 48 kHz, or the nearest the PCM takes)\n"
+#endif
+    "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
+#if defined(_WIN32)
+    "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
+    "                       one thread, the input first when both are ready\n"
+#elif !defined(__ANDROID__)
+    "  --duplex             with --event and exclusive streams of one card's PCMs: serve the input and the output\n"
+    "                       in one thread, the input first when both are ready\n"
+#endif
+#if defined(SCM_ASIO)
+    "  --asio NAME          start with both streams on the ASIO driver NAME instead of WASAPI, with every channel\n"
+    "                       of it, the driver's callback feeding both (a page's device list names the drivers);\n"
+    "                       --rate sets its rate (default: the driver's); the device options and the modes do not\n"
+    "                       apply; a page's Settings can change it\n"
+    "  --asio-size N        frames per half of an ASIO driver's buffer (default: its preferred size)\n"
+#endif
+#if defined(_WIN32)
+    "  --buffer-ms B        buffer duration (default 200 ms timer-driven; event-driven, the device's period); a\n"
+    "                       page's Settings can change it for each direction\n"
+#else
+    "  --buffer-ms B        buffer duration timer-driven (default 200 ms); event-driven, the period, of which the\n"
+    "                       buffer holds four for an input and three for an output (default 10 ms); a page's\n"
+    "                       Settings can change it for each direction\n"
+#endif
+    "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
+    "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
+    "  --ring-seconds T     the length of the input's and the output's rings in shared memory, which the gateway\n"
+    "                       and the recorder read (default 10)\n"
+    "  --pilot-search-s S   FRA: a stepped run's and Align delay's pilot searched for over the streams' buffering\n"
+    "                       plus S seconds, as far as the input ring holds it after the pilot (default 0.5; a\n"
+    "                       smaller S searches 0.5); larger for a long path, such as through a wireless link\n"
+    "  --limit-dbfs L       output level limit (default 0 dBFS, full scale; lower it to protect a load)\n"
+    "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
+#if defined(_WIN32)
+    "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
+#elif defined(__ANDROID__)
+    "  --processing raw|default  the input's preset: unprocessed (raw, the default) or Android's for voice\n"
+    "                       recognition (default)\n"
+    "  --rt-priority P      SCHED_FIFO priority asked for the stream threads, 1 to 99 (default 80; 0: normal);\n"
+    "                       Android refuses it to a program's own threads, which then take niceness -19, its\n"
+    "                       urgent audio priority, and the engine says which they got\n"
+#else
+    "  --rt-priority P      SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal scheduling);\n"
+    "                       a refused priority leaves them at normal priority, and the engine says so\n"
+#endif
+    ;
+
+static const char* const kHelpWisdom =
+    "  --fftw-wisdom FILE|off  the file of FFTW's measured plans, which the launcher fills before it starts the\n"
+#if defined(_WIN32)
+    "                       engine and the gateway reads too (default: fftw-wisdom.txt in\n"
+    "                       %LOCALAPPDATA%\\soundcard-engine); a length it lacks is estimated; off: every plan\n"
+    "                       estimated, no file\n";
+#else
+    "                       engine and the gateway reads too (default: ~/.cache/soundcard-engine/fftw-wisdom.txt,\n"
+    "                       or under $XDG_CACHE_HOME when that is set); a length it lacks is estimated; off: every\n"
+    "                       plan estimated, no file\n";
+#endif
+
+static const char* const kHelpInstance =
+    "  --instance K         this engine's instance of the program, 1 to 100 (default 1); from 2 on its directory\n"
+#if defined(_WIN32)
+    "                       is Local\\scm-engine-K and its journal of the endpoints' enhancements\n"
+    "                       sysfx_journal-K.txt; the launcher sets it\n"
+#elif defined(__ANDROID__)
+    "                       is /scm-<uid>-engine-K, which a gateway's --instance K names\n"
+#else
+    "                       is /scm-<uid>-engine-K; the launcher sets it\n"
+#endif
+    "  --no-capture | --no-render  run without an input, or without an output (not both)\n"
+    "  --help, -h           this text\n"
+    "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
+    "override them.\n";
+
+static void usage() {
+    std::fputs(kHelpDevices, stdout);
+    std::fputs(kHelpTiming, stdout);
+    if (fft_backend_measures()) std::fputs(kHelpWisdom, stdout);
+    std::fputs(kHelpInstance, stdout);
+}
+
+==== END
+==== FILE engine/apps/engine_main.cpp
+<<<< OLD
+        if (!std::strcmp(a, "--help")) return false;
+>>>> NEW
+        if (!std::strcmp(a, "--help") || !std::strcmp(a, "-h")) {
+            o->help = true;
+            return false;
+        }
+==== END
+==== FILE engine/apps/engine_main.cpp
+<<<< OLD
+    if (!parse(static_cast<int>(args.size()), args.data(), &o)) {
+        usage();
+        return 2;
+    }
+>>>> NEW
+    if (!parse(static_cast<int>(args.size()), args.data(), &o)) {
+        usage();
+        return o.help ? 0 : 2;
+    }
+==== END
+==== FILE engine/apps/engine_main.cpp
+<<<< OLD
+// Usage: engine --help
+>>>> NEW
+// Usage: engine --help (the options of the system it runs on; framework_plan.md, Section 179)
+==== END
+==== FILE gateway/src/main.cpp
+<<<< OLD
+// The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
+>>>> NEW
+// The help (--help or -h; an option the gateway does not take prints it too, with exit code 2): the options that apply
+// on this system, in its terms (framework_plan.md, Section 179). The option of the FFT wisdom shows only where the FFT
+// library measures its plans (FFTW), as the library says (fft_backend_measures).
+static void print_help() {
+    std::fputs(
+        "Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).\n\n"
+        "usage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16] [--instance 1]\n"
+        "               [--fps 30] [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR]\n",
+        stdout);
+    std::fputs(fft_backend_measures() ? "               [--fftw-wisdom FILE|off] [--no-mdns] [--mdns-name NAME]\n\n"
+                                      : "               [--no-mdns] [--mdns-name NAME]\n\n",
+               stdout);
+    static const char* const network =
+#if defined(__ANDROID__)
+        "  --local-only         the page on this phone only (--host 127.0.0.1)\n"
+#else
+        "  --local-only         the page on this computer only (--host 127.0.0.1)\n"
+#endif
+        "  --host H             the address to listen on (default 0.0.0.0: every network interface); an IPv6\n"
+        "                       address listens on IPv6, :: on every interface over IPv6 and IPv4\n"
+        "  --ipv6               IPv6 as well as IPv4 (IPv4 alone without it): every interface, or with --local-only\n"
+        "                       ::1 too\n"
+        "  --port N             the first port tried (default 8765)\n"
+        "  --port-tries T       the ports tried from --port while another program holds one, 1 to 100 (default 16;\n"
+        "                       1: that port or none)\n"
+        "  --instance K         serve the engine of instance K, 1 to 100 (default 1), whose directory from 2 on is\n"
+#if defined(_WIN32)
+        "                       Local\\scm-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's; the launcher sets it and --port-tries (framework_plan.md, Section 148)\n"
+#elif defined(__ANDROID__)
+        "                       /scm-<uid>-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's (framework_plan.md, Section 148)\n"
+#else
+        "                       /scm-<uid>-engine-K; its lock-in history and Meters log go into subfolders K of the\n"
+        "                       data folder's; the launcher sets it and --port-tries (framework_plan.md, Section 148)\n"
+#endif
+        "  --fps F              the gateway's passes per second, each sending the pages what is new (default 30)\n"
+        "  --persist-rate R     the persistence pictures per second asked of the engine, 0.5 to 100 (default 10); a\n"
+        "                       page gets at most one per pass\n"
+        "  --series-age S       the seconds a time series (the spectrogram's rows, the lock-in stream, the\n"
+        "                       meters) may wait for a slow page before it is dropped, 0 (no limit) to 3600\n"
+        "                       (default 2)\n"
+        "  --tcp-unsent B       the bytes a page's socket may hold unsent, 0 (the system's own) to 16777216 (default\n"
+        "                       131072)\n"
+        "  --web DIR            the pages (default: web/ beside the program, or one folder up)\n";
+    std::fputs(network, stdout);
+    if (fft_backend_measures()) {
+        static const char* const wisdom =
+            "  --fftw-wisdom FILE|off  the file of FFTW's measured plans, which the launcher fills and the gateway\n"
+#if defined(_WIN32)
+            "                       only reads (default: the engine's, fftw-wisdom.txt in\n"
+            "                       %LOCALAPPDATA%\\soundcard-engine); off: every plan estimated\n";
+#else
+            "                       only reads (default: the engine's, ~/.cache/soundcard-engine/fftw-wisdom.txt, or\n"
+            "                       under $XDG_CACHE_HOME when that is set); off: every plan estimated\n";
+#endif
+        std::fputs(wisdom, stdout);
+    }
+    static const char* const mdns =
+#if defined(__ANDROID__)
+        "  --no-mdns            no announcement; by default the app announces the gateway it runs by mDNS (Android's\n"
+        "                       NsdManager) as \"soundcardlab on NAME\", NAME being the phone's name; a gateway run\n"
+        "                       from adb's shell has no app to announce it, and says so\n"
+        "  --mdns-name NAME     the name the app announces instead (at most 63 bytes, no dot or backslash)\n"
+        "  --help, -h           this text\n"
+        "The gateway asks no password: every device on the networks it listens on can open the page and control the\n"
+        "instrument.\n";
+#else
+        "  --no-mdns            no announcement; by default the gateway announces itself on the network by mDNS as\n"
+        "                       \"soundcardlab on HOST\" (_http._tcp), so that http://HOST.local:PORT/ opens the page\n"
+        "  --mdns-name NAME     the name it announces instead (at most 63 bytes, no dot or backslash)\n"
+        "  --help, -h           this text\n"
+        "The gateway asks no password: every device on the networks it listens on can open the page and control the\n"
+        "instrument.\n";
+#endif
+    std::fputs(mdns, stdout);
+}
+
+// The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
+==== END
+==== FILE gateway/src/main.cpp
+<<<< FROM
+        else {
+            std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
+<<<< UPTO
+            return a == "--help" || a == "-h" ? 0 : 2;
+>>>> NEW
+        else {
+            print_help();
+==== END
+==== FILE launcher/launcher.cpp
+<<<< FROM
+#ifdef _WIN32
+static const char* const kNoBrowserHelp = "  --no-browser      do not open the page\n";
+<<<< UPTO
+static int parse(int argc, char** argv, Options* o) {
+>>>> NEW
+// The help (--help or -h; an option the launcher does not take prints it too, with exit code 2): what applies on this
+// system (framework_plan.md, Section 179). The launcher is built for Windows and Linux.
+#ifdef _WIN32
+static const char* const kHelpIntro =
+    "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin\\, and the page\n"
+    "in the default browser. Ctrl+C, closing this window, or Shut down in the pages' Settings stops both.\n\n";
+static const char* const kHelpShared =
+    "  --shared          the input and the output in shared mode, through Windows' audio engine, so that other\n"
+    "                    programs keep using them\n"
+    "  --no-browser      do not open the page\n"
+    "  --engine-arg ARG  one more option for the engine (repeat it; `bin\\engine --help` lists them)\n";
+#else
+static const char* const kHelpIntro =
+    "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
+    "in the default browser. Ctrl+C, SIGINT or SIGTERM to the launcher, or Shut down in the pages' Settings stops\n"
+    "both; closing the terminal or ending the SSH session leaves both running.\n\n";
+static const char* const kHelpShared =  // the page opened only in a desktop session (framework_plan.md, Section 141)
+    "  --shared          the input and the output through the PCM \"default\", which the sound server (PipeWire or\n"
+    "                    PulseAudio) usually serves, so that other programs keep using the card\n"
+    "  --no-browser      do not open the page; it is opened only in a desktop session (DISPLAY or\n"
+    "                    WAYLAND_DISPLAY set), and elsewhere the launcher prints its address\n"
+    "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n";
+#endif
+
+static void usage() {
+    std::fputs(kHelpIntro, stdout);
+    std::fputs(
+        "usage: soundcardlab [--port 8765] [--port-tries 16] [--local-only | --host 0.0.0.0] [--ipv6] [--shared]\n"
+        "                    [--no-browser] [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n"
+        "                    [--measure-fft] [--version]\n\n"
+        "  --port N          the gateway's first port; the page is http://127.0.0.1:N/ on this computer, or on the\n"
+        "                    next free port when another program holds N\n"
+        "  --port-tries T    the ports tried from N, 1 to 100 (default 16), and as many copies of the program: each\n"
+        "                    copy started while another runs is an instance of its own with its own engine and port;\n"
+        "                    an engine started by hand is used instead of a new one, and left running\n"
+        "  --local-only      the page on this computer only (--host 127.0.0.1); by default every device on this\n"
+        "                    computer's networks can open it and control the instrument, without a password\n"
+        "  --host H          the address the gateway listens on (0.0.0.0, the default: every network interface);\n"
+        "                    an IPv6 address listens on IPv6, :: on every interface over IPv6 and IPv4\n"
+        "  --ipv6            IPv6 as well as IPv4 (the gateway listens on IPv4 alone without it): every interface,\n"
+        "                    or with --local-only also http://[::1]:N/\n"
+        "  --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as\n"
+        "                    \"soundcardlab on HOST\", so that http://HOST.local:N/ opens the page\n"
+        "  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)\n",
+        stdout);
+    std::fputs(kHelpShared, stdout);
+    std::fputs(
+        "  --measure-fft     measure the FFT plans this computer lacks, as each start does before the engine\n"
+        "                    starts, and end without starting anything\n"
+        "  --version         the version of this package\n"
+        "  --help, -h        this text\n",
+        stdout);
+}
+
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+// A float option (argparse's type=float); false with argparse's message.
+>>>> NEW
+// The help (--help or -h): the usage lines that an error prints too, then what each option does, with this system's
+// folders (framework_plan.md, Section 179; gateway/recorder/recording_guide.md, Table 1).
+static void print_help() {
+    std::fputs(
+        "usage: recorder [--streams STREAMS] [--seconds SECONDS] [--pre PRE] [--dir DIR] [--name NAME]\n"
+        "                [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "       recorder --trigger {once,repeat} --post POST [--pre PRE] [--streams STREAMS] [--dir DIR]\n"
+        "                [--name PREFIX] [--queue-seconds QUEUE_SECONDS] [--poll-ms POLL_MS]\n"
+        "       recorder --stop PID\n"
+        "       recorder --disarm PID\n"
+        "       recorder --export SIDECAR [--format {auto,wav,rf64}] [--out OUT]\n\n"
+        "Records the engine's input, output or both into three files per stream: NAME_<stream>.f32 (the\n"
+        "samples), NAME_<stream>.blocks (block records) and NAME_<stream>.json (the sidecar); its guide is\n"
+        "gateway/recorder/recording_guide.md in the sources.\n"
+        "  --streams STREAMS    input, output, filtered (the input after the input filter), or several\n"
+        "                       separated by commas, such as input,output (default input)\n"
+        "  --seconds SECONDS    the length; without it the recording runs until it is stopped\n"
+        "  --pre PRE            seconds before now to start from, as far as the engine's ring holds them\n"
+        "                       (default 0)\n",
+        stdout);
+    static const char* const folders =
+#if defined(_WIN32)
+        "  --dir DIR            the folder of the files (default: soundcard-recordings in %USERPROFILE%)\n";
+#else
+        "  --dir DIR            the folder of the files (default: ~/soundcard-recordings)\n";
+#endif
+    std::fputs(folders, stdout);
+    std::fputs(
+        "  --name NAME          the files' name (default rec- and the local date and time; armed: rec)\n"
+        "  --queue-seconds Q    seconds of audio the queue in memory may hold while the disk is slow\n"
+        "                       (default 60)\n"
+        "  --poll-ms P          the interval at which the recorder copies new frames (default 30)\n"
+        "  --trigger once|repeat  armed on the engine's recording trigger, which a page sets: each event from\n"
+        "                       PRE seconds before its first trigger to POST seconds after its last, into\n"
+        "                       PREFIX-YYYYMMDD-HHMMSS-N_<stream>.*, once or repeatedly\n"
+        "  --post POST          with --trigger: the seconds recorded after an event's last trigger\n"
+        "  --stop PID           stop the recorder PID; a recording also stops on Ctrl+C, on a file NAME.stop\n"
+        "                       in its folder, and when the engine stops\n"
+        "  --disarm PID         an armed recorder PID starts no new event and lets one that runs finish (so\n"
+        "                       does a file NAME.disarm in its folder)\n"
+        "  --export SIDECAR     write a recording's samples (SIDECAR: its NAME_<stream>.json) beside them as\n"
+        "                       WAV (32-bit float), or as RF64 past WAV's size limit\n"
+        "  --format {auto,wav,rf64}  the export's format (default auto: WAV, RF64 when WAV cannot hold it)\n"
+        "  --out OUT            the export's file (default: beside the recording)\n"
+        "  --help, -h           this text\n",
+        stdout);
+    static const char* const status =
+#if defined(_WIN32)
+        "While it records, NAME.status.json in its folder and PID.json in %LOCALAPPDATA%\\soundcard-recorder hold its\n"
+        "status, so that a gateway finds it.\n";
+#else
+        "While it records, NAME.status.json in its folder and PID.json in soundcard-recorder under $XDG_RUNTIME_DIR\n"
+        "(else ~/.local/state) hold its status, so that a gateway finds it.\n";
+#endif
+    std::fputs(status, stdout);
+}
+
+// A float option (argparse's type=float); false with argparse's message.
+==== END
+==== FILE gateway/recorder/recorder_main.cpp
+<<<< OLD
+        if (a == "-h" || a == "--help") {
+            usage_error("help asked for");
+            return 0;
+        }
+>>>> NEW
+        if (a == "-h" || a == "--help") {
+            print_help();
+            return 0;
+        }
+==== END

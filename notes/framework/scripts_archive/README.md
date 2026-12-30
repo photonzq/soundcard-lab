@@ -4163,3 +4163,15 @@ script, the numbers computed for the chapters, and their commits.
 | `android_runtime/default_run.sh` | On the Linux test computer, builds the APK of an export of the prepared commit (`build_apk.sh --build --debuggable`) in a build root of its own; nothing installed. Arguments: the work folder, the Android HOME, the keystore, the build number, the commit. | `<work>/logs`, the APK |
 | `android_runtime/section178_10.md` | The text of plan Section 178.10 as appended. | Historical |
 | `android_runtime/commit_section178_10.py` | Section 178.10, these rows and the scripts committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The console programs' help made for each system and proofread (`help_texts/`, plan Section 179)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `help_texts/help_edits.txt` | The code's edits: each an OLD block of HEAD's text and its NEW, or a region from a FROM text up to an UPTO text and its NEW, in `engine/apps/engine_main.cpp`, `gateway/src/main.cpp`, `gateway/recorder/recorder_main.cpp` and `launcher/launcher.cpp`. | Read by `commit_help_texts.py` |
+| `help_texts/commit_help_texts.py` | Commit 08f5fc59: the edits file applied to HEAD's text through a private index. `prepare` commits without moving main, so that the commit can be built first; `finish` moves main. Run from the repository's root. | Historical |
+| `help_texts/commit_message.txt` | The message of commit 08f5fc59, which `commit_help_texts.py` reads. | Historical |
+| `help_texts/help_run.sh` | On the Linux test computer, builds the Linux package of an export of the prepared commit, unpacks it without installing it, writes each program's `--help`, `-h` and an unknown option's output with their exit codes, then compiles the Android programs (`build_android.sh`) in a build root of its own. Arguments: the work folder, the Android HOME, the build number, the commit. | `<work>/logs` |
+| `help_texts/fig_help_by_system.py` | Figure 523, the options whose help differs by system as a matrix against Windows, Linux and Android (Table 411). | `figures/framework_help_by_system.png` |
+| `help_texts/section179.md` | The text of plan Section 179 as appended. | Historical |
+| `help_texts/commit_section179.py` | Section 179, these rows, the scripts and Figure 523 committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |

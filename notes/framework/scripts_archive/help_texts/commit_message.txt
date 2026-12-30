@@ -1,0 +1,13 @@
+Console programs: each help names only what applies on its system, proofread
+
+The user asked that the help of the console programs be made for each platform, Windows showing only what applies
+on Windows, and proofread. The engine's, the gateway's, the recorder's and the launcher's help now choose their
+lines by the system they are built for: WASAPI's endpoints and shared mode on Windows (ASIO's options only in a
+build with ASIO), ALSA's PCMs and the PCM "default" on Linux, AAudio on Android (no --duplex, its input preset for
+--processing, --rt-priority's fallback); --rt-priority leaves Windows' help; the FFT wisdom's option shows only
+where the FFT library measures its plans (fft_backend_measures), so not on Android; folders and names are each
+system's own. Proofread: the engine's devices no longer point to device_lister, a diagnostic that packages do not
+carry and that lists WASAPI alone; --no-capture and --no-render are described; the gateway's --fps,
+--persist-rate, --series-age and --tcp-unsent are described; the launcher's help no longer mixes Windows and Linux.
+The recorder's --help printed only its usage and "error: help asked for"; it now describes each option. --help and
+-h end the engine with exit code 0, as they end the other programs.
