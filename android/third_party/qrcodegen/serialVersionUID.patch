@@ -1,0 +1,11 @@
+--- a/java/src/main/java/io/nayuki/qrcodegen/DataTooLongException.java
++++ b/java/src/main/java/io/nayuki/qrcodegen/DataTooLongException.java
+@@ -47,6 +47,8 @@
+  */
+ public class DataTooLongException extends IllegalArgumentException {
+ 	
++	private static final long serialVersionUID = 5688292565249210618L;  // patched in: android/third_party/qrcodegen/README.md
++	
+ 	public DataTooLongException() {}
+ 	
+ 	

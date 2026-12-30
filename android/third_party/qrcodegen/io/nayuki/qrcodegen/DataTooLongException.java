@@ -47,6 +47,8 @@ package io.nayuki.qrcodegen;
  */
 public class DataTooLongException extends IllegalArgumentException {
 	
+	private static final long serialVersionUID = 5688292565249210618L;  // patched in: android/third_party/qrcodegen/README.md
+	
 	public DataTooLongException() {}
 	
 	
