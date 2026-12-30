@@ -21,6 +21,10 @@ option(ENGINE_TSAN "Build with ThreadSanitizer (Clang or GCC on Linux or macOS o
 # own (cmake/asio_sdk), added here before the engine's directory-wide options and definitions; the Windows audio layer
 # links it, and its code sees SCM_ASIO.
 option(ENGINE_WITH_ASIO "Build ASIO support from the Steinberg ASIO SDK (GPLv3 option)" OFF)
+# The developer's ASIO probe, asio_probe (apps/asio_probe.cpp), is built with ENGINE_WITH_ASIO in a development build; a
+# release build (the preset package-windows) does not compile it, as the user chose (framework_plan.md, Section 110.12,
+# step 4).
+option(ENGINE_ASIO_PROBE "Build asio_probe, the developer's ASIO driver probe, with ENGINE_WITH_ASIO" ON)
 set(ASIO_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/asiosdk" CACHE PATH
     "Folder of the ASIO SDK, the one that contains common/asio.h")
 if(ENGINE_WITH_ASIO)
@@ -256,8 +260,10 @@ if(WIN32)
         target_sources(engine_win PRIVATE src/asio_host.cpp src/asio_stream.cpp)
         target_link_libraries(engine_win PUBLIC asio_sdk user32)
         target_compile_definitions(engine_win PUBLIC SCM_ASIO)
-        add_executable(asio_probe apps/asio_probe.cpp)
-        target_link_libraries(asio_probe PRIVATE engine_win)
+        if(ENGINE_ASIO_PROBE)  # a development build's only (ENGINE_ASIO_PROBE, above)
+            add_executable(asio_probe apps/asio_probe.cpp)
+            target_link_libraries(asio_probe PRIVATE engine_win)
+        endif()
     endif()
 
     add_executable(engine apps/engine_main.cpp)

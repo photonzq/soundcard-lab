@@ -577,8 +577,9 @@ distributed under GPLv3, with its source. To make one:
    under its own licence: no "ASIO" in the product name, the sentence "ASIO is a registered trademark of Steinberg
    Media Technologies GmbH." in the credits and documentation, and the ASIO logo in the dialog that switches ASIO on.
 4. Built: the control thread, the driver list and the probe `asio_probe` (`--driver`, `--size`, `--rate`,
-   `--run SECONDS`), and the ASIO stream (`src/asio_stream.h`), whose work at each buffer switch is the portable core
-   `src/asio_core.h`. `asio_core_checks` checks the core with a simulated driver on every platform, and
+   `--run SECONDS`), a development build's tool that a release build does not compile (`ENGINE_ASIO_PROBE`, off in the
+   preset `package-windows`), and the ASIO stream (`src/asio_stream.h`), whose work at each buffer switch is the
+   portable core `src/asio_core.h`. `asio_core_checks` checks the core with a simulated driver on every platform, and
    `asio_stream_check` (in the diagnostics) runs the stream on a real driver. The device list offers each driver as
    "ASIO: " and its name, and codes 60 and 64 with the mode 3 move both streams onto it and off it, with its buffer size
    (the pages' Settings dialog; `notes/framework/interfaces.md`, Section 17.6). `engine --asio NAME` (with

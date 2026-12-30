@@ -14,6 +14,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "ENGINE_WITH_ASIO": "ON",
+        "ENGINE_ASIO_PROBE": "OFF",
         "GATEWAY_HDF5": "ON",
         "GATEWAY_HDF5_STATIC": "ON",
         "GATEWAY_ZLIB_STATIC": "ON",

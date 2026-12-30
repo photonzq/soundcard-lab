@@ -28191,8 +28191,9 @@ driver, which the SDK's `ASIOInit` forgets without releasing. It describes a loa
 buffer size. The probe `asio_probe` (`engine/apps/asio_probe.cpp`) prints all of it, and with `--run` it starts the
 driver for a few seconds with silent outputs and reports the callbacks. Both build with `ENGINE_WITH_ASIO` only, with
 0 warnings.
-The probe stays a developer's tool, as the user chose when asked whether a release should carry it: the package
-builds compile it with the engine but do not install it, so that no package holds it. The pages' Settings already
+The probe stays a developer's tool, as the user chose when asked whether a release should carry it: a release build
+does not compile it (`ENGINE_ASIO_PROBE`, on in a development build with ASIO and off in the preset
+`package-windows`; `engine/CMakeLists.txt`), and no package holds it. The pages' Settings already
 list each ASIO driver with its buffer sizes; a driver report for users, if one is wanted, would come from the program
 itself, since the probe's `--run` opens the driver, which most drivers grant to one program at a time.
 
