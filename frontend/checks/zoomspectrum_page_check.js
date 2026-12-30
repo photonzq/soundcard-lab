@@ -176,7 +176,10 @@ const baseState = (zoom) => ({type: "state", input: {rate: 48000}, tone: {on: tr
     lockin: {demods: demods(), plls: [{on: false}, {on: true}]},
     zoom: Object.assign({on: false, demod: 0, stages: 10, points: 2048, window: "hft144d", count: 0, rate: 10, message: "",
                          level: "ok"}, zoom || {})});
+elements["zs-centre"].value = "4321";  // a centre the window kept from before
 deliverText(baseState());
+checkText("the first state: demodulator 1 is on at 1000 Hz, so the box takes its centre (plan 99.20)",
+          elements["zs-centre"].value, "1000");
 console.log("the header's status line");
 const hdr = sandbox.ScmHeader.calls.at(-1);
 check("a state message reaches the header's status line with the window's connection (1 = yes), so that " +
@@ -480,6 +483,58 @@ checkText("  kept in the browser, under the window's address /zoom", storage.get
 checkText("  its button now restores", elements["zs-sg-min"].title, "Restore");
 elements["zs-sg-min"].click(); flush();
 check("restored (1 = yes)", yes(!elements["zs-sg-panel"].classList.contains("minimized")), 1, 0);
+
+console.log("the Centre from the chosen demodulator, and Start's mark (plan Section 99.20)");
+{
+    // demodulator 3 on an oscillator at 1250 Hz, harmonic 2; 4 on PLL 2; 5 on tone 3; 6 off
+    const ds = demods();
+    Object.assign(ds[2], {on: true, freq_hz: 1250, harmonic: 2});
+    Object.assign(ds[3], {on: true, ref: "pll", ref_index: 1});
+    Object.assign(ds[4], {on: true, ref: "generator", ref_index: 2});
+    const st = zoom => Object.assign(baseState(zoom), {lockin: {demods: ds, plls: [{on: false}, {on: true}]}});
+    clock.t += 4000;
+    deliverText(st());
+    setSel("zs-from", "typed");
+    elements["zs-centre"].value = "777";
+    setSel("zs-demod", 2);
+    checkText("demodulator 3 on an oscillator at 1250 Hz, harmonic 2: the box takes 2500",
+              elements["zs-centre"].value, "2500");
+    check("  the box free (1 = yes)", yes(!elements["zs-centre"].disabled), 1, 0);
+    let n1 = ws.sent.length;
+    elements["zs-on"].click(); flush();
+    let s1 = sentSince(n1);
+    checkText("  Start: the lock-in message marked as the zoom's", s1[0] ? `${s1[0].type} ${s1[0].by}` : "",
+              "lockin zoom");
+    setSel("zs-demod", 3);
+    checkText("demodulator 4 on PLL 2: the box names it", elements["zs-centre"].placeholder, "PLL 2");
+    check("  emptied and disabled (1 = yes)", yes(elements["zs-centre"].disabled && elements["zs-centre"].value === ""),
+          1, 0);
+    n1 = ws.sent.length;
+    elements["zs-on"].click(); flush();
+    s1 = sentSince(n1);
+    checkText("  Start with Typed keeps its PLL, marked as the zoom's",
+              s1[0] && s1[0].settings ? `${s1[0].settings.ref} ${s1[0].settings.ref_index} ${s1[0].by}` : "",
+              "pll 1 zoom");
+    setSel("zs-demod", 4);
+    checkText("demodulator 5 on tone 3: the box names it", elements["zs-centre"].placeholder, "Tone 3");
+    n1 = ws.sent.length;
+    elements["zs-on"].click(); flush();
+    s1 = sentSince(n1);
+    checkText("  Start with Typed keeps its tone",
+              s1[0] && s1[0].settings ? `${s1[0].settings.ref} ${s1[0].settings.ref_index}` : "", "generator 2");
+    setSel("zs-demod", 5);
+    check("demodulator 6 off: the box free again (1 = yes)",
+          yes(!elements["zs-centre"].disabled && elements["zs-centre"].placeholder === ""), 1, 0);
+    checkText("  with the value it had before it named a reference", elements["zs-centre"].value, "2500");
+    clock.t += 4000;
+    elements["zs-centre"].value = "111";
+    deliverText(st({on: true, demod: 2}));
+    checkText("the zoom's state moves the Demodulator to 3: the box takes its centre", elements["zs-centre"].value,
+              "2500");
+    elements["zs-centre"].value = "3000";
+    deliverText(st({on: true, demod: 2}));
+    checkText("  a later state leaves a typed centre as it is", elements["zs-centre"].value, "3000");
+}
 
 console.log(failed.length ? `FAILED: ${failed.length} check(s): ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

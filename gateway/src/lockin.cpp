@@ -526,6 +526,12 @@ struct ApWait {
 static ApWait g_ap[kLockinDemods] = {};
 static bool g_ap_asking = false;
 
+// The demodulators the zoom switched on (framework_plan.md, Section 99.20, the user's case F1): a `set` marked
+// `by: "zoom"` that turns an off demodulator on makes it the zoom's, and any other message for it makes it the user's.
+// lockin_zoom_release switches the zoom's off again, their settings kept as an Off keeps them, when the zoom leaves
+// them. Not kept across a restart of the gateway.
+static bool g_zoom_owned[kLockinDemods] = {};
+
 static void say(const char* panel, const std::string& text);  // the page messages' part, below
 static std::string reply_of(const CmdResult& r);
 static std::string panel_text(const char* what, int j, const std::string& text);
@@ -754,6 +760,13 @@ void lockin_message(const Msg* m) {
     const int64_t j64 = as_int(mnum(m, "index", 0));
     const int j = (j64 >= -1000000 && j64 <= 1000000) ? static_cast<int>(j64) : -1;
     yyjson_val* st = mget(m, "settings");
+    // whom a demodulator is on for (Section 99.20): a message for it from elsewhere than the zoom makes it the user's
+    const bool by_zoom = mstr_is(m, "by", "zoom");
+    const bool for_demod = j >= 0 && j < kLockinDemods &&
+                           (act == "set" || act == "off" || act == "autophase" || act == "reset" || act == "retune" ||
+                            act == "phase");
+    const bool was_on = for_demod && jbool(cfg_rec("demods", j), "on", false);
+    if (for_demod && !by_zoom) g_zoom_owned[j] = false;
     if (mhas(m, "rate")) jset_num(G->store.doc, cfg(), "rate", std::fmax(1.0, mnum(m, "rate", jnum(cfg(), "rate", 100.0))));
     if (mhas(m, "means")) {
         const int64_t k = as_int(mnum(m, "means", static_cast<double>(jint(cfg(), "means", 2))));
@@ -797,6 +810,7 @@ void lockin_message(const Msg* m) {
                 g_ap[j].on = false;  // a Set cancels a wait for Auto phase
                 yyjson_mut_val* d = store_replace("demods", j, nd);
                 jset_bool(G->store.doc, d, "on", true);
+                if (by_zoom && !was_on) g_zoom_owned[j] = true;  // switched on by the zoom: the zoom's
                 jset_num(G->store.doc, d, "enbw", r.results[0]);
                 jset_num(G->store.doc, d, "settle_s", r.results[1]);
                 char buf[200];
@@ -950,6 +964,28 @@ void lockin_message(const Msg* m) {
 bool lockin_demod_on(int j) {
     yyjson_mut_val* d = j >= 0 && j < kLockinDemods ? cfg_rec("demods", j) : nullptr;
     return jbool(d, "on", false);
+}
+
+// The demodulators the zoom switched on and taps no more switched off, their settings kept as an Off keeps them
+// (framework_plan.md, Section 99.20): every one of the zoom's but `keep` (-1 for all), as the zoom moves to another
+// demodulator or goes off. One already off, or switched off meanwhile, is only forgotten.
+void lockin_zoom_release(int keep) {
+    for (int j = 0; j < kLockinDemods; ++j) {
+        if (!g_zoom_owned[j] || j == keep) continue;
+        g_zoom_owned[j] = false;
+        if (!jbool(cfg_rec("demods", j), "on", false)) continue;
+        if (G->engine != nullptr) {
+            CmdResult r = send(CMD_LOCKIN_OFF, j, nullptr);
+            if (!cmd_ok(&r)) {
+                say("demod", panel_text("demodulator", j, gw_said(r)));
+                continue;
+            }
+        }
+        g_ap[j].on = false;  // as an Off cancels a wait for Auto phase
+        yyjson_mut_val* d = cfg_rec("demods", j);  // found again: the store may have changed while the command waited
+        if (d != nullptr) jset_bool(G->store.doc, d, "on", false);
+        say("demod", panel_text("demodulator", j, "off: the zoom that switched it on has left it"));
+    }
 }
 
 std::string lockin_last_message() { return jstr(cfg(), "message", ""); }

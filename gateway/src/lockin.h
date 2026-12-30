@@ -136,6 +136,9 @@ void lockin_set_snapshot_hook(LockinSnapshotHook hook);
 void lockin_message(const Msg* m);
 // The settings the gateway keeps (lockin_cfg): demodulator j on, the last message, the statistics window.
 bool lockin_demod_on(int j);
+// The demodulators the zoom switched on (a `set` marked by "zoom" that turned one on) switched off again, all but
+// `keep` (-1 for all), when the zoom moves to another demodulator or goes off (framework_plan.md, Section 99.20).
+void lockin_zoom_release(int keep);
 std::string lockin_last_message();
 double lockin_stats_window();
 

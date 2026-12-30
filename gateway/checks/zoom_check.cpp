@@ -12,7 +12,10 @@
 //     tag with the records it waits for, the zoom then switched off; one record without a count; a setting cancels
 //     it);
 //   - plan Section 50.11: the single acquisition going for the page that asked, and for the REST front end's wait,
-//     not for another page and no more once it ended; its end's reply tagged with the page that asked.
+//     not for another page and no more once it ended; its end's reply tagged with the page that asked;
+//   - plan Section 99.20 (case F1): a demodulator that a lock-in set marked by "zoom" switched on is switched off
+//     (code 51, its settings kept) when the zoom moves to another demodulator and at Off; one that was on before, or
+//     that a lock-in message from elsewhere set meanwhile, stays on.
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. Exit code 1 if any failed.
 #include <cmath>
@@ -433,6 +436,65 @@ static void check_results() {
     shm_close(&rm);
 }
 
+// A lock-in message as a page sends it, and demodulator j's `on` and `freq_hz` in the state's "lockin".
+static void handle_lockin(const std::string& json) {
+    Msg m;
+    if (!msg_parse(json.data(), json.size(), &m)) {
+        report(false, "message parsed: " + json, "no", "yes", 1, 0);
+        return;
+    }
+    m.page = 1;
+    gw_lock();
+    gw_handle("lockin", &m);
+    gw_unlock();
+    msg_free(&m);
+}
+static double demod_field(int j, const char* k) {
+    zoom_state_now();  // the state read again
+    yyjson_val* lk = g_state ? yyjson_obj_get(yyjson_doc_get_root(g_state), "lockin") : nullptr;
+    yyjson_val* ds = lk ? yyjson_obj_get(lk, "demods") : nullptr;
+    return znum(ds ? yyjson_arr_get(ds, static_cast<size_t>(j)) : nullptr, k);
+}
+static size_t offs_for(uint32_t j) {  // code 51 (a demodulator's Off) sent for demodulator j
+    std::lock_guard<std::mutex> g(g_mu);
+    size_t n = 0;
+    for (const Sent& s : g_sent) n += s.code == CMD_LOCKIN_OFF && s.target == j;
+    return n;
+}
+
+// Plan Section 99.20, case F1: the zoom gives back the demodulators it switched on.
+static void check_release() {
+    std::printf("the demodulators the zoom switched on (plan Section 99.20)\n");
+    handle_lockin(R"({"type":"lockin","action":"set","index":1,"settings":{"ref":"oscillator","freq_hz":1500},)"
+                  R"("by":"zoom"})");
+    handle(R"({"type":"zoom","action":"set","demod":1})");
+    check_num("the zoom's set switched demodulator 2 on", demod_field(1, "on"), 1, 0);
+    handle_lockin(R"({"type":"lockin","action":"set","index":0,"settings":{"ref":"oscillator","freq_hz":1000}})");
+    handle_lockin(R"({"type":"lockin","action":"retune","index":0,"freq_hz":1200,"by":"zoom"})");
+    handle(R"({"type":"zoom","action":"set","demod":0})");
+    check_num("the zoom moved to demodulator 1: demodulator 2, which it switched on, off again", demod_field(1, "on"),
+              0, 0);
+    check_num("  code 51 sent once for demodulator 2", offs_for(1), 1, 0);
+    check_num("  its settings kept: 1500 Hz", demod_field(1, "freq_hz"), 1500, 0);
+    check_num("  demodulator 1, on before, stays on", demod_field(0, "on"), 1, 0);
+    handle(R"({"type":"zoom","action":"off"})");
+    check_num("Off: demodulator 1, the user's, stays on", demod_field(0, "on"), 1, 0);
+    check_num("  and no code 51 for it", offs_for(0), 0, 0);
+    handle_lockin(R"({"type":"lockin","action":"set","index":2,"settings":{"ref":"oscillator","freq_hz":700},)"
+                  R"("by":"zoom"})");
+    handle(R"({"type":"zoom","action":"set","demod":2})");
+    handle_lockin(R"({"type":"lockin","action":"set","index":2,"settings":{"tau":0.2}})");
+    handle(R"({"type":"zoom","action":"off"})");
+    check_num("demodulator 3 switched on by the zoom, then set from elsewhere: the user's, on after Off",
+              demod_field(2, "on"), 1, 0);
+    handle_lockin(R"({"type":"lockin","action":"set","index":3,"settings":{"ref":"oscillator","freq_hz":900},)"
+                  R"("by":"zoom"})");
+    handle(R"({"type":"zoom","action":"set","demod":3})");
+    handle(R"({"type":"zoom","action":"off"})");
+    check_num("Off: demodulator 4, which the zoom switched on, off again", demod_field(3, "on"), 0, 0);
+    check_num("  code 51 sent once for it", offs_for(3), 1, 0);
+}
+
 int main() {
     json_store_init(&G->store);
     G->have_state = false;
@@ -440,6 +502,7 @@ int main() {
     G->results = nullptr;
     G->devices = nullptr;
     G->running = true;
+    lockin_init();  // the lock-in's settings, for the demodulators the zoom switches (Section 99.20)
     zoom_init();
 
     yyjson_val* z = zoom_state_now();
@@ -509,6 +572,7 @@ int main() {
     z = zoom_state_now();
     check_str("an action it does not know", zstr(z, "message"),
               "zoom: action must be set, single, off, clear, stop, continue or clear_rows");
+    check_release();
     if (G->results) results_close(G->results);
     G->results = nullptr;
     shm_close(&rm);

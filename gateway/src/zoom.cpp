@@ -20,6 +20,7 @@
 #include "command_ring.h"
 #include "defaults.h"
 #include "gw.h"
+#include "lockin.h"  // lockin_zoom_release
 #include "modules.h"
 #include "processing.h"  // kWindowNames, window_code
 #include "results_layout.h"
@@ -275,6 +276,8 @@ bool zoom_handle(const char* kind, const Msg* m) {
         }
         jset_int(d, next, "generation", static_cast<int64_t>(r.results[0]));
         yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(d, "zoom"), next);
+        // a demodulator the zoom switched on and has moved away from goes off again (Section 99.20, case F1)
+        lockin_zoom_release(static_cast<int>(jint(next, "demod", 0)));
         if (single) {
             const int64_t count = jint(next, "count", 0);
             g_single = {true, g_tag, count > 0 ? static_cast<uint64_t>(count) : 1u, gw_origin()};
@@ -294,6 +297,7 @@ bool zoom_handle(const char* kind, const Msg* m) {
         } else {
             say("zoom off", "ok");
         }
+        lockin_zoom_release(-1);  // the demodulators it switched on, off again (Section 99.20, case F1)
         forget_rows();
         return true;
     }
@@ -347,6 +351,7 @@ void zoom_tick() {
         const uint64_t n = g_res.h.segments;
         say(cmd_ok(&r) ? "single acquisition done: " + std::to_string(n) + (n == 1 ? " record" : " records")
                        : gw_said(r), cmd_ok(&r) ? "ok" : "error");
+        lockin_zoom_release(-1);  // the demodulators it switched on, off again (Section 99.20, case F1)
         G->state_dirty = true;
     }
 }

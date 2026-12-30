@@ -171,6 +171,43 @@ function showDemod() {
     say("zs-demod-info", `${d.on ? "On" : "Off"}: ${input}, harmonic ${d.harmonic || 1}, ${ref}`);
 }
 
+// The Centre from the chosen demodulator (framework_plan.md, Sections 99.19 and 99.20, as the user chose): a
+// demodulator that is on (the "(on)" of the Lock-in page's list) gives the box its centre when the Demodulator changes,
+// by the list, the address or the state, and once at the window's first state: an oscillator's frequency times the
+// harmonic. A generator tone or a PLL has no fixed frequency: the box is emptied and disabled and names it ("PLL 2")
+// while the demodulator is on with it, and Start keeps that reference. A demodulator that is off leaves the box as it
+// was, for Start to set it on at that centre; nothing is changed while the box has the focus.
+let centreFollowed = false;  // the first state's centre taken
+let ownCentre = null;        // the box's own value while it names a tone or a PLL, given back when it is free again
+const refName = d => (!d || !d.on ? "" : d.ref === "generator" ? `Tone ${(d.ref_index || 0) + 1}` :
+    d.ref === "pll" ? `PLL ${(d.ref_index || 0) + 1}` : "");
+// the box naming the chosen demodulator's tone or PLL, at every state, or free again
+function showCentreRef() {
+    const box = $("zs-centre"), name = refName(demodCfg(demodNow()));
+    if (name) {
+        if (!box.disabled) {
+            ownCentre = box.value;
+            box.value = "";
+            box.disabled = true;
+        }
+        if (box.placeholder !== name) box.placeholder = name;
+    } else if (box.disabled) {
+        box.disabled = false;
+        box.placeholder = "";
+        if (ownCentre !== null) box.value = ownCentre;
+        ownCentre = null;
+    }
+}
+// the chosen demodulator's centre in the box when it is on with an oscillator; false before the first state
+function followDemod() {
+    if (!state) return false;
+    showCentreRef();
+    const d = demodCfg(demodNow()), box = $("zs-centre");
+    if (d && d.on && d.ref === "oscillator" && d.freq_hz > 0 && document.activeElement !== box)
+        box.value = String(Number((d.freq_hz * (d.harmonic > 0 ? d.harmonic : 1)).toPrecision(12)));
+    return true;
+}
+
 function showFrom() {
     const from = $("zs-from").value;
     $("zs-typed-row").hidden = from !== "typed";
@@ -214,7 +251,9 @@ const avgOff = () => $("zs-records").value === "off";
 // sent. Single does the same with the zoom's action single: the gateway ends the acquisition and switches it off.
 function start(action = "set") {
     const j = demodNow(), d = demodCfg(j), h = d && d.harmonic > 0 ? d.harmonic : 1;
-    const from = $("zs-from").value;
+    // a tone or a PLL that the box names (showCentreRef, Section 99.20): the demodulator's own reference, kept
+    const own = $("zs-from").value === "typed" && $("zs-centre").disabled && !!refName(d);
+    const from = own ? (d.ref === "pll" ? "pll" : "tone") : $("zs-from").value;
     let lockin = null, centre = null;
     if (from === "typed" || from === "cursor") {
         centre = from === "typed" ? num("zs-centre") : spectrumCursorHz;
@@ -227,11 +266,11 @@ function start(action = "set") {
         lockin = d && d.on && d.ref === "oscillator" ? {type: "lockin", action: "retune", index: j, freq_hz: f} :
             {type: "lockin", action: "set", index: j, settings: {ref: "oscillator", freq_hz: f}};
     } else if (from === "tone") {
-        const t = parseInt($("zs-tone").value, 10) || 0, tone = toneOf(t);
+        const t = own ? d.ref_index || 0 : parseInt($("zs-tone").value, 10) || 0, tone = toneOf(t);
         if (tone && tone.freq_hz > 0) centre = h * tone.freq_hz;
         lockin = {type: "lockin", action: "set", index: j, settings: {ref: "generator", ref_index: t}};
     } else {
-        const p = parseInt($("zs-pll").value, 10) || 0, pc = pllCfg(p);
+        const p = own ? d.ref_index || 0 : parseInt($("zs-pll").value, 10) || 0, pc = pllCfg(p);
         if (!pc || !pc.on) {
             sayLocal(`PLL ${p + 1} is off: start it on the Lock-in page first.`);
             return false;
@@ -243,7 +282,8 @@ function start(action = "set") {
         sayLocal(bad);
         return false;
     }
-    if (!send(lockin)) return false;
+    // marked as the zoom's, so that a demodulator it switches on goes off when the zoom leaves it (Section 99.20)
+    if (!send(Object.assign(lockin, {by: "zoom"}))) return false;
     localMsgAt = -Infinity;
     say("zs-msg", "", "");
     return sendZoom(action);
@@ -267,6 +307,7 @@ function showState(m) {
     CalUnits.update(m);
     buildSpans();
     const z = m.zoom || {};
+    const demodBefore = $("zs-demod").value;
     if (z.on) {
         follow("zs-demod", z.demod);
         follow("zs-span", z.stages);
@@ -286,6 +327,9 @@ function showState(m) {
     $("zs-single").disabled = !!z.single;  // a single acquisition under way
     const msg = z.message && ScmReplies.mine(m, "zoom.message") ? z.message : "";
     if (performance.now() - localMsgAt > 5000) say("zs-msg", msg, z.level === "error" ? "status-error" : "");
+    // the Centre from the chosen demodulator: at the first state, and when the state moved the Demodulator
+    if (!centreFollowed || $("zs-demod").value !== demodBefore) centreFollowed = followDemod();
+    else showCentreRef();
     showDemod();
     showFrom();
     showRate();
@@ -792,6 +836,7 @@ $("zs-stop").addEventListener("click", () => send({type: "zoom", action: frame &
 // a new centre while the zoom runs: the reference and the zoom set again
 for (const id of ["zs-from", "zs-tone", "zs-pll", "zs-demod"]) {
     $(id).addEventListener("change", () => {
+        if (id === "zs-demod") followDemod();  // the new demodulator's centre in the box (Section 99.20)
         showFrom();
         showDemod();
         if (id !== "zs-from" && zoomOn() && performance.now() - sentAt > 300) start();

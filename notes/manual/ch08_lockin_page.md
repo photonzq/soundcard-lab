@@ -77,7 +77,9 @@ the settings and switches the demodulator on; Enter in any field presses it. **D
 **Restart** starts the selected demodulator's filters again from zero, its settings and the others untouched.
 **Auto phase** turns the phase offset so that θ reads 0 ([@sec:lockin-page-phase]). **Zoom spectrum** opens the zoom
 spectrum on the selected demodulator, a narrow band around its frequency finely resolved ([@sec:spectrum-zoom]), in a
-window of 1200 by 820 pixels; a middle click leaves it to the browser.
+window of 1200 by 820 pixels; a middle click leaves it to the browser. When the demodulator is on, the window's Centre
+takes its frequency times its harmonic, or names its tone or PLL; a demodulator that the window switches on is switched
+off again when the zoom ends or moves to another one, unless it was set on this page meanwhile.
 
 The engine refuses settings it cannot run, and the panel's reply line shows the refusal in the error colour, for
 example "demodulator 1: refused: time constant at most 10000 s; the settings in force stay". The time constant must
