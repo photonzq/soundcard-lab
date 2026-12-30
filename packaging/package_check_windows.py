@@ -24,6 +24,11 @@ Then the port and the copies (framework_plan.md, Sections 38.10 and 148):
 
 In the other runs the launcher names the page once its gateway holds the port.
 
+Before them, the FFT library and the measurement of FFTW's plans (framework_plan.md, Sections 98 and 178.6): the
+library in bin/ answers fft.h's version of its functions, exports each of them and none of FFTW's own; the launcher
+with --measure-fft measures what this computer lacks, and a second run measures nothing; and Ctrl+C while it measures
+a long length, into a wisdom file of its own, ends it at once, the file kept whole.
+
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
 value and reference.
@@ -46,6 +51,50 @@ from ctypes import wintypes
 from pathlib import Path
 
 FAILED = []
+
+
+# The FFT library's interface (framework_plan.md, Sections 178.5 and 178.6), as fft.h of the repository this check lies
+# in declares it: the version of its functions (kFftInterfaceVersion) and their names (each declaration that starts
+# with SCM_FFT_API).
+FFT_H = Path(__file__).resolve().parent.parent / "engine" / "src" / "fft.h"
+
+# Loads the library in a process of its own, so that this check's process does not keep it: prints its version, whether
+# it measures, how many of the names given it exports, and how many of FFTW's own functions it exports.
+LIBRARY_PROBE = r'''
+import ctypes, sys
+lib = ctypes.CDLL(sys.argv[1])
+lib.fft_interface_version.restype = ctypes.c_uint32
+lib.fft_backend_measures.restype = ctypes.c_bool
+fftw = ("fftw_execute", "fftw_plan_dft_r2c_1d", "fftw_import_wisdom_from_file", "fftw_malloc")
+print(lib.fft_interface_version(), int(lib.fft_backend_measures()), sum(hasattr(lib, n) for n in sys.argv[2:]),
+      sum(hasattr(lib, n) for n in fftw))
+'''
+
+
+def fft_interface():
+    """fft.h's kFftInterfaceVersion and the names of its functions."""
+    import re
+    text = FFT_H.read_text(encoding="utf-8")
+    version = int(re.search(r"kFftInterfaceVersion = (\d+);", text).group(1))
+    names = re.findall(r"^SCM_FFT_API [^(]*?\b(fft_\w+)\(", text, re.M)
+    return version, names
+
+
+def fft_library_case(library):
+    """The FFT library in bin/ (framework_plan.md, Section 178.6): it answers fft.h's version of its functions, exports
+    each of them, measures its plans (FFTW), and exports none of FFTW's own functions."""
+    print("1b. The FFT library")
+    version, names = fft_interface()
+    r = subprocess.run([sys.executable, "-c", LIBRARY_PROBE, str(library), *names], capture_output=True, text=True)
+    parts = r.stdout.split()
+    ok = r.returncode == 0 and len(parts) == 4
+    check(f"{library.name} loads and answers fft.h's version of its functions (fft_interface_version)",
+          ok and int(parts[0]) == version, (r.stdout.strip() or r.stderr.strip()[-200:]) + f"; fft.h's {version}")
+    check(f"it exports each of fft.h's {len(names)} functions", ok and int(parts[2]) == len(names),
+          parts[2] if ok else "")
+    check("it measures its plans (fft_backend_measures: FFTW)", ok and parts[1] == "1", parts[1] if ok else "")
+    check("it exports none of FFTW's own functions (fftw_execute, fftw_plan_dft_r2c_1d, ...)",
+          ok and parts[3] == "0", parts[3] if ok else "")
 
 
 def check(name, ok, detail=""):
@@ -419,8 +468,8 @@ def resource(module, name, kind):
 
 def icon_case(root):
     """The programs' icons (framework_plan.md, Section 177): each program's icon group 1 (RT_GROUP_ICON) lists the
-    sizes of its icon file in packaging/icons, and each of its images (RT_ICON) equals that file's; fft_wisdom, a tool
-    the launcher runs, has none. The check reads the icon files of the repository it lies in."""
+    sizes of its icon file in packaging/icons, and each of its images (RT_ICON) equals that file's; the FFT library
+    scmfft.dll has none. The check reads the icon files of the repository it lies in."""
     import struct
     print("1a. The programs' icons")
     icons = Path(__file__).resolve().parent / "icons"
@@ -431,7 +480,7 @@ def icon_case(root):
     datafile = 0x2 | 0x20   # LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE: nothing of it runs
     for exe, ico in (("soundcardlab.exe", "soundcardlab.ico"), ("bin/engine.exe", "engine.ico"),
                      ("bin/gateway.exe", "gateway.ico"), ("bin/recorder.exe", "recorder.ico"),
-                     ("bin/fft_wisdom.exe", None)):
+                     ("bin/scmfft.dll", None)):
         module = k32.LoadLibraryExW(str(root / exe), None, datafile)
         if not module:
             check(f"{exe} opens as a data file", False, f"error {ctypes.get_last_error()}")
@@ -462,6 +511,50 @@ def icon_case(root):
         finally:
             k32.FreeLibrary(module)
 
+
+def measure_stop_case(exe, port, log_path):
+    """Ctrl+C while the launcher measures the FFT plans (framework_plan.md, Section 178.6): with a wisdom file of its
+    own that does not exist yet, the launcher measures from 16 points up; Ctrl+C half a second into 262144 points,
+    which take some 5 s to measure on this project's computers, ends it within 2.5 s (the helper's own half second
+    included), though FFTW's planner is inside that length, with exit code 0; the file holds the shorter lengths,
+    whole (FFTW's text, its parentheses balanced). Nothing else is started."""
+    print("1d. Ctrl+C while the FFT plans are measured")
+    folder = Path(tempfile.mkdtemp(prefix="scm-wisdom-"))
+    wisdom = folder / "fftw-wisdom.txt"
+    p, log = start_launcher(exe, port, log_path,
+                            ("--measure-fft", "--engine-arg", "--fftw-wisdom", "--engine-arg", str(wisdom)))
+    t0 = time.monotonic()
+    reached = False
+    while time.monotonic() - t0 < 60 and p.poll() is None and not reached:
+        reached = "measuring 262144 points" in Path(log_path).read_text(encoding="utf-8", errors="replace")
+        time.sleep(0.1)
+    check("the launcher reached 262144 points within 60 s", reached, f"{time.monotonic() - t0:.1f} s")
+    time.sleep(0.5)
+    t1 = time.monotonic()
+    r = subprocess.run([sys.executable, "-c", HELPER, str(p.pid), "ctrl-c"], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    check("the ctrl-c event was delivered (helper's exit code)", r.returncode == 0, hex(r.returncode))
+    try:
+        p.wait(timeout=10)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        p.kill()
+    took = time.monotonic() - t1
+    log.close()
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    check("the launcher ended within 2.5 s of Ctrl+C, in the middle of a length", ended and took < 2.5,
+          f"{took:.2f} s")
+    check("its exit code is 0", ended and p.returncode == 0, str(p.returncode))
+    check("it said that it stopped while measuring", "Stopped while the FFT plans were measured" in text)
+    content = wisdom.read_text(encoding="utf-8", errors="replace") if wisdom.is_file() else ""
+    check("the wisdom file holds what was measured, whole (FFTW's text, its parentheses balanced)",
+          content.startswith("(fftw-") and content.count("(") == content.count(")") > 1, f"{len(content)} characters")
+    left = processes_named("engine", Path(exe).parent) + processes_named("gateway", Path(exe).parent)
+    check("no engine or gateway was started", not left, str(left))
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
@@ -479,7 +572,7 @@ def main():
     print("1. The archive's layout")
     check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
     root = tops[0]
-    for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "bin/fft_wisdom.exe",
+    for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "bin/scmfft.dll",
                 "web/index.html",
                 # the examples (framework_plan.md, Section 118)
                 "examples/README.txt", "examples/rest_example.py", "examples/fra_script_bode.py",
@@ -498,22 +591,27 @@ def main():
         check(f"{rel} is there", (root / rel).is_file())
     check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
+    check("no lib/ folder: the FFT library's import library stays in the build", not (root / "lib").exists())
     v = subprocess.run([str(root / "soundcardlab.exe"), "--version"], capture_output=True, text=True).stdout.strip()
     check("soundcardlab.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
     icon_case(root)
+    fft_library_case(root / "bin" / "scmfft.dll")
 
-
-    # fft_wisdom measures the FFT lengths this computer lacks before the launcher starts the engine (plan Section 98):
-    # run here first, so that the cases' launcher finds them all (the first run on a computer takes about a minute)
-    print("1b. fft_wisdom")
-    w = subprocess.run([str(root / "bin" / "fft_wisdom.exe")], capture_output=True, text=True, timeout=600)
+    # The launcher measures the FFT lengths this computer lacks before it starts the engine, with the library in bin/
+    # (plan Sections 98 and 178.6): here first with --measure-fft, so that the cases' launcher finds them all (the
+    # first run on a computer takes about a minute)
+    print("1c. The FFT plans measured by the launcher")
+    w = subprocess.run([str(root / "soundcardlab.exe"), "--measure-fft"], capture_output=True, text=True,
+                       timeout=600)
     print("   " + "\n   ".join(w.stdout.strip().splitlines()[-3:]))
-    check("fft_wisdom ends with exit code 0", w.returncode == 0, str(w.returncode))
-    w = subprocess.run([str(root / "bin" / "fft_wisdom.exe")], capture_output=True, text=True, timeout=60)
-    check("fft_wisdom run again measures nothing (says every length is measured already)",
+    check("soundcardlab.exe --measure-fft ends with exit code 0", w.returncode == 0, str(w.returncode))
+    w = subprocess.run([str(root / "soundcardlab.exe"), "--measure-fft"], capture_output=True, text=True,
+                       timeout=60)
+    check("run again it measures nothing (says every length is measured already)",
           w.returncode == 0 and "measured on this computer already" in w.stdout, w.stdout.strip()[-200:])
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
+    measure_stop_case(root / "soundcardlab.exe", a.port, log_dir / "measure-stop.txt")
     run_case("2. Stopping by Ctrl+C", root / "soundcardlab.exe", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
     run_case("3. Stopping by closing the window", root / "soundcardlab.exe", root, a.port, log_dir / "close.txt", "close")
     run_case("4. The gateway ended outright", root / "soundcardlab.exe", root, a.port, log_dir / "kill.txt",

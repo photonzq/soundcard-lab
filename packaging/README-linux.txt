@@ -53,10 +53,11 @@ Starting
   the page (http://127.0.0.1:8765/) in the default browser through xdg-open when it runs in a desktop session
   (DISPLAY or WAYLAND_DISPLAY set). Started over SSH, by cron or as a service, it opens no browser and prints the
   page's address instead. Other computers and phones on the network can open it too (see below).
-  The first start on a computer takes about a minute longer: before the engine starts, bin/fft_wisdom measures the
+  The first start on a computer takes about a minute longer: before the engine starts, the launcher measures the
   fastest way to compute each FFT length the pages offer and keeps it in a file (fftw-wisdom.txt in
-  ~/.cache/soundcard-engine), which the engine and the gateway read; its lines in the terminal say what it does. Later
-  starts find every length there and go on at once.
+  ~/.cache/soundcard-engine), which the engine and the gateway read; its lines in the terminal say what it does, and
+  Ctrl+C meanwhile stops it at once, keeping what it measured. Later starts find every length there and go on at
+  once. ./soundcardlab --measure-fft measures alone and starts nothing.
 
   ./soundcardlab --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
                                         that other programs keep using the sound card (by default the engine opens the
@@ -143,7 +144,7 @@ MATLAB and Python
 Folders
   soundcardlab   the launcher
   bin/           engine, gateway, recorder (each can also be started by hand; --help lists its options), and
-                 fft_wisdom, which measures the FFT plans before the engine starts
+                 libscmfft.so, the FFT library that the engine and the gateway load and the launcher measures with
   web/           the pages
   examples/      Python programs that use the program: its REST routes, and the scripts the FRA page saves
   licenses/      the program's licence and those of the components it contains

@@ -80,7 +80,7 @@ gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16]
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
 - `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file of measured FFT plans for the
-  spectrogram and the spectrum, which `fft_wisdom` fills before the engine starts and the gateway only reads (the
+  spectrogram and the spectrum, which the launcher fills before the engine starts and the gateway only reads (the
   engine's: `fftw-wisdom.txt` in `soundcard-engine` under `%LOCALAPPDATA%` on Windows, under `~/.cache` (or the folder
   that `XDG_CACHE_HOME` names) on Linux, by default). The gateway never measures a plan while it runs: a length the file
   lacks is planned by FFTW's estimate, at once and 1.17 to 1.36 times slower to run, and the gateway says so on its console

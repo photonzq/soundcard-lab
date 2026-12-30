@@ -19,7 +19,7 @@ memory allocated when a stream is opened, the standard library only where it rem
 | `src/shm_layout.h` | The shared structures: control mapping (header, state record, events) and stream mapping (header, block records, samples) |
 | `src/shm_win.cpp`, `.h` | Named shared-memory mappings on Windows |
 | `src/ingest.cpp`, `.h` | Everything done with a packet: index, tolerance for jittering positions, dropping of repeated packets and of stale buffers (the time rule), gaps, refusal, sessions, block records |
-| `src/fft.cpp`, `.h` | Real FFT behind a plan-and-execute interface: FFTW for double precision in a build with `ENGINE_FFTW` (measured plans kept in a wisdom file, `--fftw-wisdom`), pocketfft otherwise and for single precision |
+| `src/fft.cpp`, `.h` | Real FFT behind a plan-and-execute interface: FFTW for double precision in a build with `ENGINE_FFTW` (measured plans kept in a wisdom file, `--fftw-wisdom`), pocketfft otherwise and for single precision; in a package one shared library, `scmfft`, with C names and a version (`SCM_FFT_SHARED`) |
 | `src/spectrum.cpp`, `.h` | Streaming averaged spectrum (Welch), with the conventions of `scipy.signal.welch` |
 | `src/stream_reader.h` | Reader of a stream mapping: new frames, missed frames, continuous pieces |
 | `src/engine_host.cpp`, `.h` | The engine's start-up: the control mapping with up to eight stream slots, a stream mapping per slot, the set-up of a capture ingest or a render output, heartbeat, state record |
@@ -429,16 +429,19 @@ whether its audio threads got real-time priority (`--rt-priority`, 80 by default
 `kill -INT` or `kill -TERM` of its process, stops it.
 
 An engine built with FFTW (`ENGINE_FFTW`; `build.sh` and `build.ps1` link the dependency folder's, BUILDING.md) prints
-`FFT: FFTW 3.3.10 (...), reused plans from the wisdom, wisdom in <file> (measured by fft_wisdom; the engine measures
+`FFT: FFTW 3.3.10 (...), reused plans from the wisdom, wisdom in <file> (measured by the launcher; the engine measures
 nothing)` at start. The engine never measures an FFT plan while it runs (`notes/framework/framework_plan.md`, Section
-98): the program `fft_wisdom`, built beside it with FFTW, measures the fastest way to transform every power of two from
-16 to 1048576 points that the wisdom file lacks, once per computer (about 0.1 s at a few thousand points and 10 to 13 s
-at 524288 each, about a minute in all the first time), and keeps it in the wisdom file (`fftw-wisdom.txt` in
+98): the package's launcher, before it starts the engine, measures the fastest way to transform every power of two
+from 16 to 1048576 points that the wisdom file lacks, once per computer (about 0.1 s at a few thousand points and 10 to
+13 s at 524288 each, about a minute in all the first time), and keeps it in the wisdom file (`fftw-wisdom.txt` in
 `soundcard-engine` under `%LOCALAPPDATA%` on Windows, `~/.cache` on Linux; `--fftw-wisdom FILE` names another for both),
-which the engine and the gateway read. The launcher, `start.ps1` and `start.sh` run it before they start the engine; a
-later run finds every length there and ends at once. A spectrum length the wisdom lacks, as with an engine started by
-hand before `fft_wisdom` ever ran, is planned by FFTW's estimate, at once and 1.17 to 1.36 times slower to run, and the
-engine says so on its console. `--fftw-wisdom off` estimates every plan (`src/fft.h`).
+which the engine and the gateway read. It measures with the package's FFT library in `bin/`, `scmfft`, the one the
+engine and the gateway load, on a thread of its own, so that Ctrl+C meanwhile ends it at once; a later start finds
+every length there and goes on at once, and `soundcardlab --measure-fft` measures alone (Section 178.6). A spectrum
+length the wisdom lacks, as with an engine started by hand or by `start.ps1` and `start.sh` before the launcher ever
+measured, or in a development build, which has no FFT library of its own to measure with, is planned by FFTW's
+estimate, at once and 1.17 to 1.36 times slower to run, and the engine says so on its console. `--fftw-wisdom off`
+estimates every plan (`src/fft.h`).
 
 ### Starting both on Linux
 

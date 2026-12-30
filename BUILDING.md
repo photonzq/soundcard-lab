@@ -315,13 +315,18 @@ Wi-Fi, switch off the wireless card's power saving on the computer that runs the
 ## A package to redistribute
 
 A package is a folder that runs wherever it is unpacked (`notes/framework/framework_plan.md`, Section 38): the engine,
-the gateway and the recorder in `bin/`, with `fft_wisdom`, which measures FFTW's plans before the engine starts
-(`notes/framework/framework_plan.md`, Section 98), the pages in `web/`, examples that use the scripts the FRA page saves
-in `examples/` (`notes/framework/framework_plan.md`, Section 121), the licences in `licenses/`, and the launcher
-`soundcardlab`, which runs `fft_wisdom`, starts both programs, opens the page and stops both together. It links the C and C++ runtimes and
-HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License (version 2 or later), so the package
-as a whole is distributed under the GPL (`licenses/README.txt`). The Windows package's engine also offers the ASIO
-drivers ("ASIO" above), from the ASIO SDK under its GPLv3 option, so that package is distributed under the GPL version 3.
+the gateway and the recorder in `bin/`, with the FFT library `scmfft` (`scmfft.dll`, `libscmfft.so`), the program's FFT
+layer (`engine/src/fft.cpp`) with FFTW, which the engine and the gateway share (`SCM_FFT_SHARED`, on in the package
+presets; `notes/framework/framework_plan.md`, Sections 178.4 to 178.6), the pages in `web/`, examples that use the
+scripts the FRA page saves in `examples/` (`notes/framework/framework_plan.md`, Section 121), the licences in
+`licenses/`, and the launcher `soundcardlab`, which measures FFTW's plans with that library before the engine starts
+(Section 98), starts both programs, opens the page and stops both together. It links the C and C++ runtimes and HDF5,
+FFTW and zlib-ng statically, FFTW into the FFT library alone, which exports the functions of `engine/src/fft.h` and
+nothing of FFTW's. A development build (`build.ps1`, `build.sh`) links the FFT layer into each program instead, and its
+engine estimates the plans its wisdom file lacks. FFTW is under the GNU General Public License (version 2 or later), so
+the package as a whole is distributed under the GPL (`licenses/README.txt`). The Windows package's engine also offers
+the ASIO drivers ("ASIO" above), from the ASIO SDK under its GPLv3 option, so that package is distributed under the GPL
+version 3.
 
 One script on each system builds the package from start to end. When one of the static libraries is missing, it builds
 them first, downloading their source releases and checking their SHA-256 (that first run needs a network connection and

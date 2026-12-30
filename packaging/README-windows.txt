@@ -11,10 +11,11 @@ Starting
   Double-click soundcardlab.exe, or run it from a console. It starts the engine and the gateway in its own window, where
   both write their messages, and opens the page (http://127.0.0.1:8765/) in the default browser. Other computers and
   phones on the network can open it too (see below).
-  The first start on a computer takes about a minute longer: before the engine starts, bin\fft_wisdom.exe measures the
+  The first start on a computer takes about a minute longer: before the engine starts, the launcher measures the
   fastest way to compute each FFT length the pages offer and keeps it in a file (fftw-wisdom.txt in
-  %LOCALAPPDATA%\soundcard-engine), which the engine and the gateway read; its lines in the window say what it does.
-  Later starts find every length there and go on at once.
+  %LOCALAPPDATA%\soundcard-engine), which the engine and the gateway read; its lines in the window say what it does,
+  and Ctrl+C meanwhile stops it at once, keeping what it measured. Later starts find every length there and go on at
+  once. soundcardlab.exe --measure-fft measures alone and starts nothing.
 
   soundcardlab.exe --shared               the input and the output in shared mode, so that other programs keep using the
                                           devices (by default the engine opens both exclusively)
@@ -95,7 +96,7 @@ MATLAB and Python
 Folders
   soundcardlab.exe   the launcher
   bin\               engine.exe, gateway.exe, recorder.exe (each can also be started by hand; --help lists its options),
-                     and fft_wisdom.exe, which measures the FFT plans before the engine starts
+                     and scmfft.dll, the FFT library that the engine and the gateway load and the launcher measures with
   web\               the pages
   examples\          Python programs that use the program: its REST routes, and the scripts the FRA page saves
   licenses\          the program's licence and those of the components it contains
