@@ -33,6 +33,7 @@ notes/framework/research_records/estimator_ratio/local/
 notes/framework/research_records/ratio_estimator/local/
 notes/framework/research_records/external_mode/local/
 notes/framework/research_records/time_interp/local/
+notes/framework/research_records/decay_gl/local/
 
 # Build trees (the CMake presets put them outside the repository; these catch builds made inside it)
 build/
