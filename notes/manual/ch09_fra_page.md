@@ -442,7 +442,10 @@ lacks the INR it needs ("INR under 35 dB: no T20") or where a band is too narrow
 derives them and [@sec:room-scatter] says how far one measurement of them can be trusted. A click on a row shows
 its band's energy decay curve, as does the panel's list **Energy decay (Schroeder) curve**. **Decay…** opens the
 **Decay views**: a sliding window over the impulse, the cumulative spectral decay or the burst decay, with the Case
-Room, for a room's modes, or Speaker, for a loudspeaker's drive units ([@sec:decay-views]).
+Room, for a room's modes, or Speaker, for a loudspeaker's drive units ([@sec:decay-views]). Its **Projection** draws
+the slices Oblique or, where WebGL2 draws them as **3D drawing** in the Settings dialog's Display section chooses, in
+Perspective, a box turned by dragging while the gimbal button above the plot is on; **Reset view** brings back its
+start, and the cursor reads the slices in the oblique view.
 
 **Speech intelligibility (STI)** gives the speech transmission index from the impulse response by IEC 60268-16's
 indirect method, for each octave from 125 Hz to 8 kHz and in all, with "response alone", the index the impulse alone

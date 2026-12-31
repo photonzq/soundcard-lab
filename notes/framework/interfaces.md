@@ -3140,9 +3140,11 @@ changes.
   place (`sgColumns` from the column's fraction of the axis); the time axis is fitted into the inner rectangle, the
   newest row just under the frame, and the time grid, the break ticks, the held point and the cursor's age follow it.
 
-The 3D waterfall window has a list of its own beside this one, 3D waterfall drawing (`hdr-wfgl`, kept as `wf`), with
-the same three choices and Automatic as the default, so that the two drawings can be set apart; Section 35.4 says what
-it draws (framework_plan.md, Sections 156.11 to 156.13).
+The 3D views have a list of their own beside this one, 3D drawing (`hdr-wfgl`, kept as `wf`), with the same three
+choices and Automatic as the default, so that the two drawings can be set apart; it chooses for the 3D waterfall
+window and the FRA page's decay views alike (framework_plan.md, Section 181.5, the user's S1; until then it was
+named 3D waterfall drawing and held for the 3D waterfall window alone). Sections 35.4 and 13.10 say what each draws
+(framework_plan.md, Sections 156.11 to 156.13 and 181.6).
 
 `frontend/checks/sgram_gl_render_check.py` checks the WebGL drawing against the 2D canvas in a headless Edge with and
 without the graphics processor; `display_check.js` and `settings_check.js` check the setting.
@@ -4478,13 +4480,31 @@ arrives (Level range only draws again), and ignores a reply whose `revision` is 
 gives the band, its edges and the resolution, and, when the plot cannot hold every slice, how many it draws; the message
 line gives the note or the refusal in the error colour.
 
-The plot draws the slices one behind another in 3D with `wf3d.js` at 45 degrees, each slice $0.55$ of the plot's height,
+The plot draws the slices one behind another in 3D through the shared 3D view (`wf3dview.js`, as the 3D waterfall
+window does, Section 35.4) at 45 degrees, each slice $0.55$ of the plot's height,
 the first at the back, over a logarithmic frequency axis, its top the next 10 dB above the largest level plus 1 dB and
 its floor Level range below that (60 dB at first); the level scale stands at the first slice's right end, where the
 delays start, as in the 3D waterfall window (Section 35.4). It draws every slice while each step between two slices'
 baselines keeps 2 px, else every $s$-th from the first, $s$ the smallest step that fits or a larger one dividing the
 slices less one while it draws at least half as many (framework_plan.md, Section 122.8). The cursor line gives the
 frequency, the delay and the level of the slice drawn nearest the pointer, and is emptied by new slices.
+
+**Drawn by WebGL or in 2D, oblique or in perspective** (framework_plan.md, Sections 181.5 and 181.6). The Settings
+dialog's 3D drawing (`wf`, Section 9.14) chooses as for the 3D waterfall window: Automatic takes WebGL2 where the
+browser draws it on a graphics processor, WebGL wherever WebGL2 exists, 2D canvas never. The plot's WebGL area is
+made when the pop-up opens and given back when it closes, so that a closed pop-up holds no WebGL context. Where
+WebGL draws, the labels inside the plot area are page text (spans of the class `wf-label`), and the slices drawn are
+put into the renderer's ring again only when the reply or the thinning changes. **Projection**
+(`fra-decay-projection`, Oblique or Perspective, kept by the browser) draws the stack in the oblique view above or,
+where WebGL draws, as a box seen through a camera, its depth the drawn slices' delays from the peak at the back,
+its labels at their projected places as page text. **Reset view** (`fra-decay-reset-view`) and the gimbal button
+(`fra-decay-gimbal`) above the plot's right end work in the perspective view as drawn: while the gimbal is on, a
+drag turns the camera (0.4° a pixel across, 0.3° up and down), the wheel moves it nearer or further, a double click
+or Reset view brings back its start, 30° to the left of the front and 25° above the floor, and the browser keeps it
+as `scm-decay-camera`, apart from the 3D waterfall window's. Where the 2D canvas draws, Perspective is drawn oblique
+and the message line adds "Perspective needs the WebGL drawing, which this page does not have here (Settings, 3D
+drawing): drawn oblique." The cursor reads through the oblique view's geometry, so the perspective view leaves its
+line empty.
 
 **Save CSV** writes `fra-N-decay-<view>.csv` (N as Save room's) in REW's text conventions, lines ending in CR LF: header
 lines that begin with `* ` (the measurement and run, the view, the band and resolution, the settings, the reference, the
@@ -4496,8 +4516,10 @@ settings it should draw the same slices, which has not been tried (framework_pla
 **Checks.** `gateway/checks/decay_views_check.cpp` (Eq. 484's widths, a unit impulse, a resonance's slopes against Eqs.
 485 and 486, three modes, the refusals, the reach past the end, the reply's fields and its delays' text);
 `frontend/checks/fra_decay_render_check.py` (the pop-up in a headless Edge against a stand-in gateway: the cases'
-requests, the form's pairs, the band line, the drawing, the cursor, the slices drawn, Save CSV, a refusal);
-`fra_page_check.js` loads `wf3d.js` and `fra_decay.js` with the page.
+requests, the form's pairs, the band line, the drawing, the cursor, the slices drawn, Save CSV, the 2D drawing's
+Perspective note, WebGL by the software renderer with its labels as page text, the perspective view, the camera
+and Reset view, the WebGL area given back on closing, a refusal); `fra_page_check.js` loads `wf3d.js`, `sgramgl.js`,
+`wf3dgl.js`, `wf3dview.js` and `fra_decay.js` with the page.
 
 ### 13.11 Automatic level of the stepped sine
 
@@ -9691,7 +9713,8 @@ bin in the column, or where the bins are wider than a pixel the two around its c
 Level axis at its amplitude between Y's from and Top's, $(10^{(L - L_\mathrm{top})/20} - a)/(1 - a)$ with $a$ their
 ratio (plan, Eqs. 300 and 301); above Top at the full height, and at the baseline below the floor or below Y's from. The
 drawing is design B of the plan's Section 80.3 (its functions in `frontend/web/wf3d.js`, shared with the zoom
-spectrum window, Section 40.5): the picture is a transparent canvas of $(W + L) \times (H + B)$ device pixels, the plot
+spectrum window, Section 40.5; the picture kept and drawn by the shared 3D view, `frontend/web/wf3dview.js`, which
+the FRA page's decay views take too, Section 13.10, framework_plan.md, Section 181.6): the picture is a transparent canvas of $(W + L) \times (H + B)$ device pixels, the plot
 area and the margins left of it and below it, $L$ and $B$ being the margins' 64 and 30 CSS px in device pixels
 and the plot area lying at $x = L$ in it; the labels and the frame are drawn over it (plan Section 142.4; the
 zoom spectrum window's picture is its plot area). A new slice makes every slice one slice older, copies the picture
@@ -9727,16 +9750,18 @@ the count and the cause (the slices kept fell with the plot's size; the stack re
 window asked for when it opened; rows of other settings, naming what changed), also written once to the browser's
 console after "3D waterfall: ", and kept until the next such drop or Clear.
 
-**Drawn by WebGL2** (framework_plan.md, Sections 156.11 to 156.13). The Settings dialog's 3D waterfall drawing (Section
-9.14) decides whether the window's slices are drawn by WebGL2: Automatic, the default, where the browser draws WebGL on
+**Drawn by WebGL2** (framework_plan.md, Sections 156.11 to 156.13). The Settings dialog's 3D drawing (Section 9.14)
+decides whether the window's slices are drawn by WebGL2: Automatic, the default, where the browser draws WebGL on
 a graphics processor; WebGL wherever WebGL2 exists; 2D canvas never. With WebGL the plot is drawn in tiles, the plot
 area a WebGL2 canvas with a depth buffer and multisampling (`sgramgl.js`, `SgramGl.area`) and the margins 2D canvases
 with the labels, the units and the frame as before. Each slice's levels per pixel column (`Wf3d.levels`, reduced as the
 heights above) are kept in a texture on the graphics processor, and every slice is drawn again at each frame, its fill
 and its line as the 2D drawing draws them (the line as one strip of four vertices for each segment between two columns,
 parted by the primitive restart index; framework_plan.md, Section 156.17), a slice's line over its own fill and the
-slices in front hiding those behind them by a depth test (`frontend/web/wf3dgl.js`). The times inside the plot area are
-page text (spans of the class `wf-label`), so that no 2D canvas lies over the picture. A lost context, or a renderer
+slices in front hiding those behind them by a depth test (`frontend/web/wf3dgl.js`; the choice, the renderer's ring,
+the labels and the perspective view kept by the shared 3D view, `frontend/web/wf3dview.js`, framework_plan.md,
+Section 181.6). The times inside the plot area are page text (spans of the class `wf-label`), so that no 2D canvas
+lies over the picture. A lost context, or a renderer
 that cannot be made, goes back to the 2D drawing until the setting changes. The oblique view drawn by WebGL is the 2D
 drawing's picture but for the smoothing of the edges.
 
@@ -10830,7 +10855,7 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
   progress text and the resolution in their fixed slots, the average Off with and without the record in progress,
   Single, and each view's Clear);
   `page_logic_check.js` (the main page's Zoom and the cursor on the channel), `header_check.js` and `replies_check.js`
-  (the third window, with a connection), `waterfall_page_check.js` (with `wf3d.js`), `lockin_units_check.js` (the Lock-in
+  (the third window, with a connection), `waterfall_page_check.js` (with `wf3d.js` and `wf3dview.js`), `lockin_units_check.js` (the Lock-in
   panel's rows).
 - `frontend/checks/zoom_route_live_check.py`: a gateway of its own, without an engine, serves the window's page at
   `/zoom`, with a demodulator in the address and at `/static/zoomspectrum.html`, byte for byte, and not at `/zoomx`;

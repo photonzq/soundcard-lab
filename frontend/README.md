@@ -935,7 +935,8 @@ JavaScript error, and the window closing itself when the main page closes. Scree
 node frontend\checks\waterfall_page_check.js
 ```
 
-runs the 3D waterfall window's `waterfall.js`, with `display.js`, `plot.js`, `units.js` and `colormaps.js`, in Node
+runs the 3D waterfall window's `waterfall.js`, with `display.js`, `plot.js`, `units.js`, `colormaps.js` and the 3D
+drawing's `wf3d.js`, `sgramgl.js`, `wf3dgl.js` and `wf3dview.js`, in Node
 against stand-ins for the browser's document, its canvases and the main page, posts it the main page's messages, and
 checks what it asks for, the slices it keeps (the answer to its request, one slice every so many rows, the breaks, rows
 of other settings), the axes, each logarithmic or linear (linear levels by plan Eqs. 300 and 301, their units and
