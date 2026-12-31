@@ -7,7 +7,7 @@ chosen):
   (capture_check.compare), and the bar's Settings line (the rows: input, FFT and window; the slices held, their
   spacing and span; the view and how the slices are drawn) and Shown line (the ranges of X, Y and Z as drawn);
 - drawn by WebGL, in the oblique view and in the perspective view, where the labels inside the plot area are page text
-  (waterfall.js, labelAdd): those labels shown, and the picture's plot as the screen shows it with them, the labels
+  (wf3dview.js, labelAdd): those labels shown, and the picture's plot as the screen shows it with them, the labels
   drawn into the picture at their places; the same two lines, the view named.
 
 A browser without WebGL2 skips the WebGL parts with the reason (zoom_render_check.skip). Each check prints its value or

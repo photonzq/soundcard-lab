@@ -117,7 +117,7 @@ const sandbox = {
     Event: function (type) { this.type = type; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "wf3d.js", "sgramgl.js", "wf3dgl.js", "waterfall.js"])
+for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "wf3d.js", "sgramgl.js", "wf3dgl.js", "wf3dview.js", "waterfall.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 // The timers and animation frames the page asked for, run until none is left.
@@ -142,7 +142,7 @@ function rowsMsg(levels, flags, extra) {
                           rows: levels.length, flags: Uint8Array.from(flags || levels.map(() => 0)), data}, CONTEXT,
                          extra || {});
 }
-const picOps = () => run("pic").cx.ops;
+const picOps = () => run("wfView.pic.pic").cx.ops;
 const sliceLevel = k => run(`slices[${k}].data[0]`);
 
 // ---- the first hello ------------------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ check("geometry: the picture also covers the left and lower margins, L = m.l and
       "(px, L + B)", g.L + g.B, P.m.l + P.m.b, 0);
 check("  the picture PW = W + L by PH = H + B device pixels (1 = yes)",
       yes(g.L === 64 && g.B === 30 && g.PW === g.W + g.L && g.PH === g.H + g.B), 1, 0);
-check("  the picture's canvas is that size (1 = yes)", yes(run("pic").cv.width === g.PW && run("pic").cv.height === g.PH),
+check("  the picture's canvas is that size (1 = yes)", yes(run("wfView.pic.pic").cv.width === g.PW && run("wfView.pic.pic").cv.height === g.PH),
       1, 0);
 let ops = picOps();
 const fills = ops.filter(o => o.name === "fill"), strokes = ops.filter(o => o.name === "stroke");
@@ -194,7 +194,7 @@ check("  filled with channel 1's colour at 15 % over the background (1 = rgb(217
 const vis = elements.wf.ctx.ops, blit = vis.filter(o => o.name === "drawImage").at(-1);
 check("the frame crops the chart: the plot area's part of the picture, from (L, 0), W by H, drawn into the plot area " +
       "at its CSS size, nothing into the margins (1 = yes)",
-      yes(blit && blit.args.length === 9 && blit.args[0] === run("pic").cv && blit.args[1] === g.L &&
+      yes(blit && blit.args.length === 9 && blit.args[0] === run("wfView.pic.pic").cv && blit.args[1] === g.L &&
           blit.args[2] === 0 && blit.args[3] === g.W && blit.args[4] === g.H && blit.args[5] === P.m.l &&
           blit.args[6] === P.m.t && blit.args[7] === g.W / g.dpr && blit.args[8] === g.H / g.dpr), 1, 0);
 const texts = () => vis.filter(o => o.name === "fillText").map(o => String(o.args[0]));
@@ -224,10 +224,10 @@ check("side panel: input 1, the FFT length and the window (1 = yes)",
 
 // ---- a new slice: design B --------------------------------------------------------------------------------------------
 console.log("a new slice, design B");
-const before = run("pic"), spareBefore = run("spare");
+const before = run("wfView.pic.pic"), spareBefore = run("wfView.pic.spare");
 deliver(rowsMsg([-50]));
-const after = run("pic");
-check("the picture and the spare canvas swapped (1 = yes)", yes(after === spareBefore && run("spare") === before), 1, 0);
+const after = run("wfView.pic.pic");
+check("the picture and the spare canvas swapped (1 = yes)", yes(after === spareBefore && run("wfView.pic.spare") === before), 1, 0);
 ops = after.cx.ops;
 const copy = ops.filter(o => o.name === "drawImage");
 check("the picture copied once (copies)", copy.length, 1, 0);
@@ -269,7 +269,7 @@ check("  the last that can show in the plot box, which crops the picture, its li
       Math.min(Math.ceil((gPast.hs + 1 + lineW / 2) / gPast.dy) - 1,
                gPast.dx > 0 ? Math.ceil((gPast.Mw + Math.max(0, (lineW - 1) / 2)) / gPast.dx) - 1 : Infinity,
                spillPast), 0);
-const opsPast = run("pic").cx.ops, fromClear = opsPast.slice(opsPast.map(o => o.name).lastIndexOf("clearRect"));
+const opsPast = run("wfView.pic.pic").cx.ops, fromClear = opsPast.slice(opsPast.map(o => o.name).lastIndexOf("clearRect"));
 check("the 20th new slice is shifted in like the others, no repaint every N slices (fills since the clear)",
       fromClear.filter(o => o.name === "fill").length, 1, 0);
 const keptPast = Math.min(26, 20 + spillPast);  // 6 slices before, 20 new
@@ -278,16 +278,16 @@ check("the slices kept: the stack's 20 and those past its front that still show 
 
 // ---- every slice again once the slices stop ---------------------------------------------------------------------------
 console.log("the slices stop");
-const fillsBefore = run("pic").cx.ops.filter(o => o.name === "fill").length;
+const fillsBefore = run("wfView.pic.pic").cx.ops.filter(o => o.name === "fill").length;
 clock.t += 1500;
 intervals.forEach(fn => fn());
 flush();
 check("1.5 s without a slice: every slice drawn again once, those past the front too (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
+      run("wfView.pic.pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
 intervals.forEach(fn => fn());
 flush();
 check("  and not again at the next second (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
+      run("wfView.pic.pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
 check("  the hello goes on each second (1 = yes)", yes(hellos().length >= 4), 1, 0);
 clock.t += 3000;
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
@@ -376,14 +376,14 @@ check("  Height 55 % again: nothing reported at the next slice (1 = yes)", yes(w
 console.log("the look");
 setSel("wf-draw", "lines");
 run("requestDraw.now('wf')");
-ops = run("pic").cx.ops;
+ops = run("wfView.pic.pic").cx.ops;
 const lastRepaint = ops.slice(ops.map(o => o.name).lastIndexOf("clearRect"));
 check("lines: every slice filled with the plot's background beneath its line (1 = yes)",
       yes(lastRepaint.filter(o => o.name === "fill").every(o => o.fill === "rgb(255, 255, 255)")), 1, 0);
 setSel("wf-colour", "map");
 check("by level: the colour map's row shown (1 = yes)", yes(elements["wf-cmap-row"].hidden === false), 1, 0);
 run("requestDraw.now('wf')");
-ops = run("pic").cx.ops;
+ops = run("wfView.pic.pic").cx.ops;
 const grads = ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient");
 // the slices a repaint draws: the stack's and those past its front the window holds (plan Section 80.8)
 const drawnNow = () => run("Math.min(slices.length - geometry(plot).i0, geometry(plot).n + spill(geometry(plot)))");
@@ -397,7 +397,7 @@ check("  from the newest slice's baseline up to the top of its height (1 = yes)"
       yes(grads[0].args[0] === 0 && grads[0].args[1] === g20.y0 && grads[0].args[3] === g20.y0 - g20.hs), 1, 0);
 setSel("wf-draw", "filled");
 run("requestDraw.now('wf')");
-ops = run("pic").cx.ops;
+ops = run("wfView.pic.pic").cx.ops;
 check("by level, filled: two gradients per slice drawn, line and fill (gradients)",
       ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient").length,
       2 * gradedNow(), 0);
@@ -405,7 +405,7 @@ setSel("wf-colour", "channel");
 
 // ---- the floor and the scale ----------------------------------------------------------------------------------------------
 console.log("the floor and the scale");
-const hOf = level => run(`heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`);
+const hOf = level => run(`Wf3d.heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`);
 check("no floor: -130 dBFS at (-130 + 140) / 140 of the height", hOf(-130), 10 / 140, 1e-6);
 setSel("wf-floor", "-120");
 check("floor -120 dBFS: -130 dBFS at the baseline", hOf(-130), 0, 0);
@@ -416,7 +416,7 @@ check("the main page's units: the lists relabelled, 0 dBFS as 20 dBV (1 = yes)",
       yes(elements["wf-top"].options.find(o => o.value === "0").text === "20 dBV"), 1, 0);
 check("  the scale's ends moved by the shift (dB, top + bottom)", run("scale().top + scale().bottom"), 20 + (-120), 0);
 check("  a row's level shows plus the offset: -147 dBFS at the bottom of the scale", run(
-      `heights({data: new Float32Array(${BINS}).fill(-127.0001)}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`),
+      `Wf3d.heights({data: new Float32Array(${BINS}).fill(-127.0001)}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`),
       0, 1e-5);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
 elements["wf-top-dn"].click();
@@ -452,7 +452,7 @@ const drawTexts = () => { elements.wf.ctx.ops.length = 0; run("requestDraw.now('
 let Cx = run("columns(geometry(plot))");
 check("frequency axis: logarithmic by default, from 20 Hz or one bin, 23.44 Hz here (1 = yes)",
       yes(Cx.ax.log === true && Cx.ax.fmin === Math.max(20, DX)), 1, 0);
-const fillsLog = run("pic").cx.ops.filter(o => o.name === "fill").length;
+const fillsLog = run("wfView.pic.pic").cx.ops.filter(o => o.name === "fill").length;
 setSel("wf-faxis", "lin");
 let tx = drawTexts();
 Cx = run("columns(geometry(plot))");
@@ -461,11 +461,11 @@ check("linear: from 0 Hz to half the rate, the window's own choice (1 = yes)",
       yes(Cx.ax.log === false && Cx.ax.fmin === 0 && Cx.ax.fmax === 24000), 1, 0);
 check("  the middle column's first bin at its frequency on the linear axis (bin)",
       Cx.lo[mid], Math.ceil(Cx.ax.at(mid / gLin.Mw) / DX), 0);
-check("  every slice drawn again for it (fills added)", run("pic").cx.ops.filter(o => o.name === "fill").length - fillsLog,
+check("  every slice drawn again for it (fills added)", run("wfView.pic.pic").cx.ops.filter(o => o.name === "fill").length - fillsLog,
       run("Math.min(slices.length, N() + spill(geometry(plot)))"), 0);
 check("  the frequencies labelled in kHz (1 = yes)", yes(tx.includes("kHz") && tx.includes("10")), 1, 0);
 setSel("wf-faxis", "log");
-const hAt = level => run(`heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), ` +
+const hAt = level => run(`Wf3d.heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), ` +
                          "new Float32Array(4))[0]");
 setSel("wf-laxis", "lin");
 check("level axis linear: 20 dB below Top at a tenth of the height (Eq. 300)", hAt(-20), 0.1, 1e-6);
@@ -530,7 +530,7 @@ typeIn("wf-zlo", 0.05); typeIn("wf-zhi", 0.12);
 const gz = run("geometry(plot)");
 check("Z from 50 to 120 ms: slices 5 to 11 drawn, seven filling the depth (Eq. 302; 1 = yes)",
       yes(gz.i0 === 5 && gz.n === 7), 1, 0);
-let zops = run("pic").cx.ops, zrep = zops.slice(zops.map(o => o.name).lastIndexOf("clearRect"));
+let zops = run("wfView.pic.pic").cx.ops, zrep = zops.slice(zops.map(o => o.name).lastIndexOf("clearRect"));
 const scz = run("scale()"), hOfLevel = L => (L - scz.bottom) / (scz.top - scz.bottom);
 const firstPoint = ops => ops.find(o => o.name === "lineTo");
 check("  the seven drawn again, back to front, and the older ones past their front (fills)",
@@ -539,10 +539,10 @@ check("  slice 5 (-86 dBFS) at the back: its first point at y0 - h hs, h kept in
       firstPoint(zrep).args[1], gz.y0 - hOfLevel(-86) * gz.hs, 1e-4);
 tx = drawTexts();
 check(`  the times from the back slice's age: the first label -60 ms (1 = yes)`, yes(tx.includes("-60 ms")), 1, 0);
-run("pic").cx.ops.length = 0;  // the two canvases' calls so far, from earlier copies, set aside
-run("spare").cx.ops.length = 0;
+run("wfView.pic.pic").cx.ops.length = 0;  // the two canvases' calls so far, from earlier copies, set aside
+run("wfView.pic.spare").cx.ops.length = 0;
 deliver(rowsMsg([-70]));
-zops = run("pic").cx.ops;
+zops = run("wfView.pic.pic").cx.ops;
 const zcopy = zops.filter(o => o.name === "drawImage"), zlate = zops.slice(zops.indexOf(zcopy.at(-1)) + 1);
 // drawn behind, the stroke comes first: its curve starts with a moveTo at the first column's point
 const curveStart = zlate.find(o => o.name === "moveTo");
@@ -638,7 +638,7 @@ setSel("wf-every", "1");
 deliver(rowsMsg([-30], [0], {channel: 1}));
 check("rows of another channel start the stack again (slices)", run("slices.length"), 1, 0);
 check("  drawn in that channel's colour (1 = yes)",
-      yes(run("pic").cx.ops.filter(o => o.name === "stroke").at(-1).stroke === "--ch2"), 1, 0);
+      yes(run("wfView.pic.pic").cx.ops.filter(o => o.name === "stroke").at(-1).stroke === "--ch2"), 1, 0);
 check(`  the four slices of input 1 reported: "${elements["wf-message"].textContent}" (1 = yes)`,
       yes(elements["wf-message"].textContent.endsWith(
           ": 4 slices that could still show dropped: rows of other settings came (input 1 to input 2).") &&
@@ -656,12 +656,12 @@ check(`the answer to the window's opening request drops ${heldNow - 20} slices o
 
 // ---- three rows in one message: one shift of three steps (Section 150.4, case F) ------------------------------------------
 console.log("three rows in one message");
-const before3 = run("pic"), g3 = run("geometry(plot)"), n3 = run("slices.length");
-run("pic").cx.ops.length = 0;  // the two canvases' calls so far set aside
-run("spare").cx.ops.length = 0;
+const before3 = run("wfView.pic.pic"), g3 = run("geometry(plot)"), n3 = run("slices.length");
+run("wfView.pic.pic").cx.ops.length = 0;  // the two canvases' calls so far set aside
+run("wfView.pic.spare").cx.ops.length = 0;
 framesBefore = frames();
 deliver(rowsMsg([-49, -48, -47], undefined, {channel: 1}));
-const ops3 = run("pic").cx.ops, copy3 = ops3.filter(o => o.name === "drawImage");
+const ops3 = run("wfView.pic.pic").cx.ops, copy3 = ops3.filter(o => o.name === "drawImage");
 check("three slices kept, the message's last row the newest (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0),
       (n3 + 3) * 1000 - 47, 0);
 check("  the picture copied once, three steps toward the front: (-3 dx, +3 dy), with the operation copy (1 = yes)",
@@ -685,10 +685,12 @@ check("  one frame for the message (frames)", frames() - framesBefore, 1, 0);
 // gimbal button and Reset view are there, Perspective is drawn oblique and said so, and nothing turns. The pieces the
 // WebGL drawing rests on are checked as plain functions: the column levels against heights, the camera, the ticks.
 console.log("the WebGL drawing's controls, drawn in 2D");
-check("waterfall.html loads sgramgl.js and wf3dgl.js after wf3d.js and before waterfall.js (1 = yes)",
+check("waterfall.html loads sgramgl.js, wf3dgl.js and wf3dview.js after wf3d.js and before waterfall.js " +
+      "(1 = yes)",
       yes(html.indexOf("/static/wf3d.js") < html.indexOf("/static/sgramgl.js") &&
           html.indexOf("/static/sgramgl.js") < html.indexOf("/static/wf3dgl.js") &&
-          html.indexOf("/static/wf3dgl.js") < html.indexOf("/static/waterfall.js")), 1, 0);
+          html.indexOf("/static/wf3dgl.js") < html.indexOf("/static/wf3dview.js") &&
+          html.indexOf("/static/wf3dview.js") < html.indexOf("/static/waterfall.js")), 1, 0);
 check(`the Look panel's View: ${elements["wf-view"].options.map(o => o.value).join(", ")}, Oblique first and chosen ` +
       "(1 = yes)", yes(elements["wf-view"].options.map(o => o.value).join() === "oblique,perspective" &&
                        elements["wf-view"].value === "oblique"), 1, 0);
@@ -696,14 +698,14 @@ const head = html.slice(html.indexOf('class="plot-head"'), html.indexOf('<canvas
 check("the gimbal button in the plot's heading, off (aria-pressed false) and disabled at first (1 = yes)",
       yes(head.includes('id="wf-gimbal"') && /id="wf-gimbal" aria-pressed="false" disabled/.test(head)), 1, 0);
 check("without WebGL2 the drawing is 2D: no WebGL plot area, mode 2d (1 = yes)",
-      yes(run("plot.glArea") === null && run("glState.mode") === "2d"), 1, 0);
+      yes(run("plot.glArea") === null && run("wfView.mode()") === "2d"), 1, 0);
 check("  the gimbal and Reset view disabled, Angle not (1 = yes)",
       yes(elements["wf-gimbal"].disabled === true && elements["wf-reset-view"].disabled === true &&
           elements["wf-angle"].disabled === false), 1, 0);
 // the fills one repaint adds to the picture (the stand-in's context records every call since it was made)
 const repaintFills = () => {
     const n = picOps().length;
-    run("repaintDue = true; requestDraw.now('wf')");
+    run("wfView.repaint(); requestDraw.now('wf')");
     return picOps().slice(n).filter(o => o.name === "fill").length;
 };
 const fillsOblique = repaintFills();
@@ -715,20 +717,20 @@ check("  the line under Clear says why (1 = yes)",
 check("  Angle stays enabled, the gimbal and Reset view disabled (1 = yes)",
       yes(elements["wf-angle"].disabled === false && elements["wf-gimbal"].disabled === true &&
           elements["wf-reset-view"].disabled === true), 1, 0);
-const cam0 = JSON.stringify(run("camera"));
+const cam0 = JSON.stringify(run("wfView.camera"));
 elements["wf-gimbal"].click();
 for (const [type, x] of [["pointerdown", 100], ["pointermove", 180], ["pointerup", 180]])
     for (const fn of elements.wf._l[type] || []) fn({button: 0, pointerId: 1, clientX: x, clientY: 50, preventDefault() {}});
 for (const fn of elements.wf._l.wheel || []) fn({deltaY: 100, preventDefault() {}});
 check("  a drag and the wheel over the plot leave the camera as it was, the gimbal pressed or not (1 = yes)",
-      yes(JSON.stringify(run("camera")) === cam0), 1, 0);
+      yes(JSON.stringify(run("wfView.camera")) === cam0), 1, 0);
 elements["wf-gimbal"].click();
 setSel("wf-view", "oblique");
 check("Oblique again: the line under Clear says nothing of the view (1 = yes)",
       yes(!elements["wf-message"].textContent.includes("Perspective")), 1, 0);
 check(`the camera starts 30° to the left, 25° up, at zoom 1 (${cam0}; 1 = yes)`,
       yes(cam0 === JSON.stringify({az: 30, el: 25, zoom: 1})), 1, 0);
-const clamped = run("[clampCamera({az: 400, el: 99, zoom: 10}), clampCamera({az: -190, el: -5, zoom: 0})]");
+const clamped = run("[Wf3dView.clampCamera({az: 400, el: 99, zoom: 10}), Wf3dView.clampCamera({az: -190, el: -5, zoom: 0})]");
 check(`  turns wrap to -180..180, elevations held to 5..85, zoom to 0.35..3 (${JSON.stringify(clamped)}; 1 = yes)`,
       yes(JSON.stringify(clamped) === JSON.stringify([{az: 40, el: 85, zoom: 3}, {az: 170, el: 5, zoom: 0.35}])), 1, 0);
 // the column levels the WebGL drawing uploads, through the scale as its shader applies it, give the heights of the 2D
@@ -772,7 +774,7 @@ check("  every corner of the box inside the plot area at zoom 1, wide and tall p
 check("  the camera behind it sees the newest slice nearest: from 180° the back edge projects lower than the front " +
       "edge (1 = yes)", yes(run(`(() => { const cam = Wf3dGl.camera({az: 180, el: 25, zoom: 1}, 0.55, 2);
           return cam.project([0, 0, -0.5])[1] > cam.project([0, 0, 0.5])[1]; })()`)), 1, 0);
-const ticks = run("(() => { const g = geometry(plot); return perspectiveTicks(columns(g).ax, scale(), 0.55); })()");
+const ticks = run("(() => { const g = geometry(plot); return wfView.perspectiveTicks(columns(g).ax, scale(), {boxH: 0.55, levelUnit: 'dBFS', depth: depthTicks}); })()");
 check(`the perspective view's level ticks as drawLabels gives them: ${ticks.level.map(o => o.text).join(", ")} ` +
       "(1 = every 40 dB from -120 to 0, at their heights in the box)",
       yes(ticks.level.map(o => o.text).join() === "-120,-80,-40,0" &&
@@ -787,7 +789,7 @@ check("  the segments for the renderer: six vertices of 12 floats each (vertices
 const edges = run(`(() => {
     const A = {l: 0, t: 0, w: 800, h: 400}, out = {};
     for (const az of [30, -30, 150, -160, 90]) {
-        const E = perspectiveEdges(Wf3dGl.camera({az, el: 25, zoom: 1}, 0.55, 2), A);
+        const E = wfView.perspectiveEdges(Wf3dGl.camera({az, el: 25, zoom: 1}, 0.55, 2), A);
         out[az] = [E.fz, E.tx, E.levelOut.join(), E.lz];
     }
     return out;
@@ -803,8 +805,9 @@ check("  the level scale at the back end of the times' edge (Section 156.15), it
       yes(edges[30][2] === "-1,0,0" && edges[90][2] === "0,0,-1"), 1, 0);
 const behind = run(`(() => {
     const g = geometry(plot), ax = columns(g).ax, sc = scale(), A = {l: 0, t: 0, w: 800, h: 400};
-    const E = perspectiveEdges(Wf3dGl.camera({az: -160, el: 25, zoom: 1}, 0.55, 2), A);
-    const s = perspectiveSegments(ax, sc, 0.55, E), T = perspectiveTicks(ax, sc, 0.55), k = T.freq.length + 4;
+    const E = wfView.perspectiveEdges(Wf3dGl.camera({az: -160, el: 25, zoom: 1}, 0.55, 2), A);
+    const f = {boxH: 0.55, levelUnit: 'dBFS', depth: depthTicks};
+    const s = wfView.perspectiveSegments(ax, sc, f, E), T = wfView.perspectiveTicks(ax, sc, f), k = T.freq.length + 4;
     return {count: s.length, want: k + 1 + T.level.length + T.time.length, vertical: s[k].slice(0, 2),
             level: s.slice(k + 1, k + 1 + T.level.length).map(x => [x[0][0], x[0][2], x[1][0], x[1][2]]),
             time: s.slice(k + 1 + T.level.length).map(x => [x[0][0], x[1][0]])};
@@ -830,11 +833,12 @@ console.log("hidden");
         const k = run("every()");
         (listeners.message || []).forEach(fn => fn({origin: ORIGIN, data: rowsMsg(Array(k).fill(level)), source: opener}));
     };
-    run("repaintDue = true; requestDraw.now('wf')");
+    run("wfView.repaint(); requestDraw.now('wf')");
     flush();
     let behind = 0;
-    const W = run("Wf3d"), db = W.drawBehind;
-    W.drawBehind = (...a) => { behind++; return db(...a); };
+    // the 2D picture's add (wf3d.js, Wf3d.stack, in the window's view), which draws the slices behind the picture
+    const S = run("wfView.pic"), add0 = S.add;
+    S.add = function (...a) { const ok = add0.apply(this, a); if (ok) behind++; return ok; };
     const nHello = hellos().length;
     visibility(true);
     check("hiding: a hello at once, saying hidden (1 = yes)",
@@ -843,15 +847,15 @@ console.log("hidden");
     check("  rows that come while hidden: their slice kept, the newest at -33.25 dB (dB)", run("slices[0].data[0]"),
           -33.25, 0);
     check("  nothing drawn behind the picture, which is to be drawn again whole (1 = yes)",
-          yes(behind === 0 && run("repaintDue") === true), 1, 0);
+          yes(behind === 0 && run("wfView.due") === true), 1, 0);
     visibility(false);
     check("shown again: a hello at once, saying shown (1 = yes)",
           yes(hellos().length - nHello === 2 && hellos().at(-1).m.hidden === false), 1, 0);
     flush();
-    check("  the first draw draws the picture again whole (1 = repainted)", yes(run("repaintDue") === false), 1, 0);
+    check("  the first draw draws the picture again whole (1 = repainted)", yes(run("wfView.due") === false), 1, 0);
     rowsHidden(-34.25);
     check("  and shown, the next slice is drawn behind the picture as before (calls)", behind, 1, 0);
-    W.drawBehind = db;
+    S.add = add0;
     flush();
 }
 

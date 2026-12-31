@@ -78,7 +78,8 @@ SYNTH = """(() => {
 # (0, 0, 0) at opacity 0 in the other, a difference of 1 of 255 on the screen
 # (notes/framework/scripts_archive/waterfall_diff_pixels.py lists them). Counted: the pixels whose largest difference
 # is above 8 of 255, and the largest difference.
-PIXELS = "(() => { window.__px = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.height).data; return __px.length / 4; })()"
+PIXELS = ("(() => { const p = wfView.pic.pic; window.__px = p.cx.getImageData(0, 0, p.cv.width, p.cv.height).data; "
+          "return __px.length / 4; })()")
 # What the window's drawing costs in this browser, the canvas drawn on the processor (--disable-gpu), as the cost of a
 # stroked vertex was measured (performance_review.md, "Painting only the plot area"): a slice added by the shift
 # (design B, 200 times, each by the shift), three slices of one message added by one shift (200 times), a frame drawn
@@ -86,8 +87,8 @@ PIXELS = "(() => { window.__px = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.
 # (design A; 10 times), each followed by getImageData of one pixel, which makes the browser draw what was recorded.
 # Milliseconds each, with the geometry.
 COST = """(() => {
-  const g = geometry(plot), row = slices[0].data, flushed = () => pic.cx.getImageData(0, 0, 1, 1);
-  repaintDue = true; requestDraw.now('wf'); flushed();
+  const g = geometry(plot), row = slices[0].data, flushed = () => wfView.pic.pic.cx.getImageData(0, 0, 1, 1);
+  wfView.repaint(); requestDraw.now('wf'); flushed();
   let t = performance.now();
   for (let k = 0; k < 200; k++) { addSlice({data: row, brk: false}); flushed(); }
   const added = (performance.now() - t) / 200;
@@ -99,11 +100,12 @@ COST = """(() => {
   for (let k = 0; k < 50; k++) { requestDraw.now('wf'); plot.ctx.getImageData(0, 0, 1, 1); }
   const frame = (performance.now() - t) / 50;
   t = performance.now();
-  for (let k = 0; k < 10; k++) { repaintDue = true; requestDraw.now('wf'); plot.ctx.getImageData(0, 0, 1, 1); }
+  for (let k = 0; k < 10; k++) { wfView.repaint(); requestDraw.now('wf'); plot.ctx.getImageData(0, 0, 1, 1); }
   const repaint = (performance.now() - t) / 10;
   return {added, three, frame, repaint, n: g.n, Mw: g.Mw, W: g.W, H: g.H, held: slices.length};
 })()"""
-COMPARE = """(() => { const a = window.__before, b = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.height).data;
+COMPARE = """(() => { const a = window.__before, p = wfView.pic.pic;
+  const b = p.cx.getImageData(0, 0, p.cv.width, p.cv.height).data;
   if (!a || a.length !== b.length) return {n: -1};
   let n = 0, worst = 0, painted = 0;
   for (let i = 0; i < a.length; i += 4) {
@@ -132,13 +134,13 @@ async def window_alone(cdp, base, out):
     await cdp.shot(out / "waterfall_filled.png", "#wf-panel")
     # design B against design A in the browser's canvas: a full repaint, one slice added by the shift, its pixels;
     # then every slice drawn again and the pixels compared
-    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    await cdp.js("wfView.repaint(); requestDraw.now('wf'); true")
     await cdp.js("__rows(1)")
     await settle(cdp)
-    state = await cdp.js("({n: slices.length, repaint: repaintDue})")
+    state = await cdp.js("({n: slices.length, repaint: wfView.due})")
     check("one row: one slice added by the shift, no repaint", state == {"n": 41, "repaint": False}, str(state))
     await cdp.js(PIXELS + ", window.__before = window.__px, true")
-    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    await cdp.js("wfView.repaint(); requestDraw.now('wf'); true")
     cmp = await cdp.js(COMPARE)
     check("the shifted picture and a full repaint compared over the whole picture", cmp.get("n", -1) >= 0,
           f"{cmp.get('total')} pixels, {cmp.get('painted')} painted")
@@ -149,11 +151,11 @@ async def window_alone(cdp, base, out):
     # full repaint; the spare canvas now holds an older picture, which the copy must leave nowhere
     await cdp.js("__rows(3)")
     await settle(cdp)
-    state = await cdp.js("({n: slices.length, repaint: repaintDue})")
+    state = await cdp.js("({n: slices.length, repaint: wfView.due})")
     check("three rows in one message: three slices added by one shift, no repaint", state == {"n": 44, "repaint": False},
           str(state))
     await cdp.js(PIXELS + ", window.__before = window.__px, true")
-    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    await cdp.js("wfView.repaint(); requestDraw.now('wf'); true")
     cmp = await cdp.js(COMPARE)
     check("  the picture after the three and a full repaint compared over the whole picture", cmp.get("n", -1) >= 0,
           f"{cmp.get('total')} pixels, {cmp.get('painted')} painted")
@@ -170,7 +172,7 @@ async def window_alone(cdp, base, out):
     # the picture the shift made, with slices past the front in it, against a full repaint of the same slices: the pile
     # at the bottom left stays where it was (plan Section 80.8)
     await cdp.js(PIXELS + ", window.__before = window.__px, true")
-    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    await cdp.js("wfView.repaint(); requestDraw.now('wf'); true")
     cmp = await cdp.js(COMPARE)
     check("with slices past the front: the shifted picture and a full repaint compared", cmp.get("n", -1) >= 0,
           f"{cmp.get('total')} pixels, {cmp.get('painted')} painted")

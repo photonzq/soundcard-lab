@@ -4,9 +4,10 @@
     "use strict";
     const KEY = "scm-display";
     const REDRAW_CHOICES = [0, 30, 20, 15, 10];
-    // The spectrogram's drawing (framework_plan.md, Section 156.9), gl, and the 3D waterfall window's (Sections 156.11
-    // and 156.12), wf: Automatic takes WebGL2 where the browser draws it on a graphics processor, else the 2D canvas;
-    // WebGL wherever WebGL2 exists; 2D never WebGL.
+    // The spectrogram's drawing (framework_plan.md, Section 156.9), gl, and the 3D views' (the 3D waterfall window's
+    // and the FRA page's decay views'; Sections 156.11, 156.12 and 181.5, Settings' 3D drawing), wf: Automatic takes
+    // WebGL2 where the browser draws it on a graphics processor, else the 2D canvas; WebGL wherever WebGL2 exists; 2D
+    // never WebGL.
     const GL_CHOICES = ["auto", "2d", "webgl"];
     // The theme (framework_plan.md, Section 165.7): System follows the system's light or dark setting, Light and Dark
     // hold. theme_boot.js applies it in each page's head; a change here is passed to it below.

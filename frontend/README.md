@@ -345,7 +345,7 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   and + step through 20 dB) and the slices' ages (z; part of the stack). While it is open the main page asks for the
   spectrogram's rows even with the spectrogram unticked, and fills the stack from the rows it keeps. A new slice moves
   the picture one step and is drawn behind what is there, so that it costs one copy and one line whatever the count.
-  Where WebGL draws (Settings, 3D waterfall drawing; Automatic takes it where the browser draws WebGL on a graphics
+  Where WebGL draws (Settings, 3D drawing; Automatic takes it where the browser draws WebGL on a graphics
   processor), every slice is drawn again at each frame from levels kept on the graphics processor, and the Look panel's
   View can show the stack in perspective, a box turned by dragging while the gimbal button in the plot's heading is on.
   It closes with the main page (`notes/framework/interfaces.md`, Section 35).

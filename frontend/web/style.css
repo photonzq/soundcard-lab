@@ -1059,6 +1059,11 @@ canvas.plot-tile {
 }
 .sg-gl-cursor-v { width: 0; margin-left: -0.5px; border-left-width: 1px; }
 .sg-gl-cursor-h { height: 0; margin-top: -0.5px; border-top-width: 1px; }
+/* The labels over a plot area that WebGL draws in a 3D view (wf3dview.js, labelAdd; framework_plan.md, Sections 156.13
+   and 181.6), in the 3D waterfall window and the FRA page's decay views: page text in the plot's font and label colour,
+   placed by the script. */
+.wf-label { position: absolute; font: 12px "Cascadia Mono", Consolas, monospace; color: var(--text2);
+    white-space: nowrap; pointer-events: none; }
 .zoom-rect {
     position: absolute;
     box-sizing: border-box;

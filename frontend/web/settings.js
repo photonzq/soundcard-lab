@@ -270,9 +270,9 @@
                 "draws its spectrogram: WebGL draws it on the graphics processor, each pixel row showing the " +
                 "largest level of the rows that fall into it; 2D canvas draws it as before, the nearest row for each " +
                 "pixel row; Automatic takes WebGL where the browser draws WebGL on a graphics processor and the 2D " +
-                "canvas elsewhere. 3D waterfall drawing sets the same for the 3D waterfall window's slices: " +
-                "WebGL also draws its perspective view, which the 2D canvas cannot. The settings hold for every page " +
-                "of this gateway in this browser.") + '</h3>' +
+                "canvas elsewhere. 3D drawing sets the same for the slices of the 3D views, the 3D waterfall " +
+                "window's and the FRA page's decay views: WebGL also draws their perspective view, which the 2D " +
+                "canvas cannot. The settings hold for every page of this gateway in this browser.") + '</h3>' +
                 '<div class="form"><label for="hdr-theme">Theme</label><select id="hdr-theme">' +
                 '<option value="system">System</option><option value="light">Light</option>' +
                 '<option value="dark">Dark</option></select>' +
@@ -282,7 +282,7 @@
                 '<label for="hdr-gl">Spectrogram drawing</label><select id="hdr-gl">' +
                 '<option value="auto">Automatic</option><option value="2d">2D canvas</option>' +
                 '<option value="webgl">WebGL</option></select>' +
-                '<label for="hdr-wfgl">3D waterfall drawing</label><select id="hdr-wfgl">' +
+                '<label for="hdr-wfgl">3D drawing</label><select id="hdr-wfgl">' +
                 '<option value="auto">Automatic</option><option value="2d">2D canvas</option>' +
                 '<option value="webgl">WebGL</option></select></div>'
                 : '') +

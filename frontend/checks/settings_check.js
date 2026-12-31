@@ -248,8 +248,8 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
           yes(P.run("ScmDisplay.settings.gl") === "2d"), 1, 0);
     E["hdr-wfgl"].value = "webgl";
     E["hdr-wfgl"].fire("change");
-    check("3D waterfall drawing reaches display.js apart from the spectrogram's (1 = WebGL, the spectrogram's still 2D; " +
-          "framework_plan.md, Section 156.11)",
+    check("3D drawing reaches display.js apart from the spectrogram's (1 = WebGL, the spectrogram's still 2D; " +
+          "framework_plan.md, Sections 156.11 and 181.5)",
           yes(P.run("ScmDisplay.settings.wf") === "webgl" && P.run("ScmDisplay.settings.gl") === "2d"), 1, 0);
     P.run("ScmDisplay.set({wf: '2d'})");
     check("  a change from another page shows in the list (1 = 2D canvas)", yes(E["hdr-wfgl"].value === "2d"), 1, 0);

@@ -48,10 +48,10 @@ sys.path.insert(0, str(HERE))
 import zoom_render_check as zr  # noqa: E402  (its static server, DevTools client, Edge's path and flags)
 import waterfall_render_check as wr  # noqa: E402  (its made-up rows, SYNTH)
 
-READY = "typeof plot === 'object' && typeof glApply === 'function' && typeof slices !== 'undefined'"
+READY = "typeof plot === 'object' && typeof wfView === 'object' && typeof slices !== 'undefined'"
 GEOMETRY = """(() => { const P = plot, r = P.canvas.getBoundingClientRect();
   return {x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, l: P.m.l, t: P.m.t, pw: P.pw, ph: P.ph,
-          dpr: P.dpr, gl: !!P.glArea, mode: glState.mode, view: $("wf-view").value, slices: slices.length}; })()"""
+          dpr: P.dpr, gl: !!P.glArea, mode: wfView.mode(), view: $("wf-view").value, slices: slices.length}; })()"""
 # the labels shown as page text: their texts and boxes in the page, and the plot's canvas's box
 LABELS = """(() => { const c = plot.canvas.getBoundingClientRect();
   return {canvas: [c.left, c.top, c.right, c.bottom], sx: scrollX, sy: scrollY,
@@ -63,30 +63,31 @@ LABELS = """(() => { const c = plot.canvas.getBoundingClientRect();
 # (takeRows) at once, so that they come between the two switches without a frame; the ring's alloc and push watched,
 # the levels of its last push kept, and the newest slice's levels reduced again to compare with them.
 SKIPPED = """(() => {
-  const r = glState.r, fx = $("wf-faxis"), was = fx.value;
+  const r = wfView.gl.r, fx = $("wf-faxis"), was = fx.value;
   window.__ring = null;
   if (!r || !slices.length) return {axis: was, error: "no ring"};
   const ring = window.__ring = {r, alloc: r.alloc, push: r.push, allocs: 0, last: null, brk: null};
   r.alloc = (m, c) => { ring.allocs++; return ring.alloc(m, c); };
   r.push = (lv, brk) => { ring.last = lv.slice(); ring.brk = brk; return ring.push(lv, brk); };
-  const before = glState.key, newest = slices[0];
+  const before = wfView.gl.key, newest = slices[0];
   fx.value = [...fx.options].map(o => o.value).find(v => v !== was);
   const post = window.postMessage;
   window.postMessage = m => takeRows(m);
   try { __rows(every()); } finally { window.postMessage = post; }
-  const out = {axis: was, before, key: glState.key, added: slices[0] !== newest, pushed: ring.last !== null};
+  const out = {axis: was, before, key: wfView.gl.key, added: slices[0] !== newest, pushed: ring.last !== null};
   fx.value = was;
   return out;
 })()"""
 REFILLED = """(() => {
-  const ring = window.__ring, g = geometry(plot), {M, C} = glColumns(g, columns(g));
+  const ring = window.__ring, g = geometry(plot);
+  const {M, C} = wfView.ringColumns(frameOf(g, columns(g), scale(), look()));
   if (!ring) return {allocs: 0, key: null, same: false, M, brk: null, want_brk: null, error: "no ring"};
   ring.r.alloc = ring.alloc;
   ring.r.push = ring.push;
   const want = Wf3d.levels(slices[0], C, new Float32Array(M)), last = ring.last;
   let same = !!last && last.length === M;
   for (let i = 0; same && i < M; i++) same = last[i] === want[i];
-  return {allocs: ring.allocs, key: glState.key, same, M, brk: ring.brk, want_brk: slices[0].brk};
+  return {allocs: ring.allocs, key: wfView.gl.key, same, M, brk: ring.brk, want_brk: slices[0].brk};
 })()"""
 
 
@@ -155,7 +156,8 @@ def blurred_differ(a, b, mask):
 # frame, the text and the background are grey or white); the units are not counted. OVER_STACK_LIMIT: the share a
 # label's box may hold, for a tick's end or a slice's edge it touches.
 OVER_STACK_LIMIT = 0.05
-SCALES = """(() => { const ax = columns(geometry(plot)).ax, T = perspectiveTicks(ax, scale(), boxHeight());
+SCALES = """(() => { const g = geometry(plot), C = columns(g), ax = C.ax;
+  const T = wfView.perspectiveTicks(ax, scale(), frameOf(g, C, scale(), look()));
   return {level: T.level.map(o => o.text), units: [T.levelUnit, ax.unit],
           time: T.time.flatMap(o => [o.text, `${o.text} ${T.timeUnit}`])}; })()"""
 
@@ -348,7 +350,7 @@ async def gpu_checks(cdp, base, out):
     # along them, the times' (broadside) and the levels'
     for az, scales in ((30, ("frequencies", "times", "levels")), (-160, ("frequencies", "times")),
                        (95, ("times", "levels"))):
-        await cdp.js(f"camera = clampCamera({{az: {az}, el: 25, zoom: 1}}), true")
+        await cdp.js(f"wfView.camera = {{az: {az}, el: 25, zoom: 1}}, true")
         await fresh(cdp)
         await cdp.shot(out / f"wf_gl_perspective_{az}.png", "#wf-panel")
         over = await labels_over_stack(cdp, g)
@@ -361,16 +363,16 @@ async def gpu_checks(cdp, base, out):
             check(f"  from {az}°, the {k}' labels off the slices: {n} labels, at most {100 * worst:.1f} % of a box "
                   f"over the slices' colours ({which}; at most {100 * OVER_STACK_LIMIT:.0f} %)",
                   n > 0 and worst <= OVER_STACK_LIMIT, worst)
-    await cdp.js("resetCamera(), true")
+    await cdp.js("wfView.resetCamera(), true")
     await fresh(cdp)
 
     # the camera and the gimbal
-    cam0 = await cdp.js("({...camera})")
+    cam0 = await cdp.js("({...wfView.camera})")
     cx, cy = await centre_of(cdp, "#wf")
     await cdp.drag(cx, cy, cx + 100, cy + 50)
     await cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=cx, y=cy, deltaX=0, deltaY=100)
     await settle(cdp)
-    cam1 = await cdp.js("({...camera})")
+    cam1 = await cdp.js("({...wfView.camera})")
     check(f"the gimbal off: a drag and the wheel leave the camera ({cam1})", cam1 == cam0, cam1)
     gx, gy = await centre_of(cdp, "#wf-gimbal")
     await click_at(cdp, gx, gy)
@@ -380,7 +382,7 @@ async def gpu_checks(cdp, base, out):
     cx, cy = await centre_of(cdp, "#wf")
     await cdp.drag(cx, cy, cx + 100, cy + 50)
     await settle(cdp)
-    cam2 = await cdp.js("({...camera})")
+    cam2 = await cdp.js("({...wfView.camera})")
     zr.check_close("  a drag 100 px across turns the camera by 40° (az, degrees)", cam2["az"], cam0["az"] + 40, 0.01)
     zr.check_close("  and 50 px down raises it by 15° (el, degrees)", cam2["el"], cam0["el"] + 15, 0.01)
     await fresh(cdp)
@@ -389,18 +391,18 @@ async def gpu_checks(cdp, base, out):
     check("  the picture turned with it (the plot area changed)", differ(t_img, p_img)[0] > 0.01, "")
     await cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=cx, y=cy, deltaX=0, deltaY=100)
     await settle(cdp)
-    zr.check_close("  a notch of the wheel moves it 10 % further (zoom)", (await cdp.js("camera.zoom")), 1.1, 1e-9)
+    zr.check_close("  a notch of the wheel moves it 10 % further (zoom)", (await cdp.js("wfView.camera.zoom")), 1.1, 1e-9)
     kept = await cdp.js("JSON.parse(localStorage.getItem('scm-wf-camera'))")
-    check(f"  the browser keeps the camera ({kept})", kept == await cdp.js("({...camera})"), kept)
+    check(f"  the browser keeps the camera ({kept})", kept == await cdp.js("({...wfView.camera})"), kept)
     await click_at(cdp, cx, cy, 2)
     await settle(cdp)
-    cam3 = await cdp.js("({...camera})")
+    cam3 = await cdp.js("({...wfView.camera})")
     check(f"  a double click brings back the start ({cam3})", cam3 == {"az": 30, "el": 25, "zoom": 1}, cam3)
     await cdp.drag(cx, cy, cx - 60, cy)
     rx, ry = await centre_of(cdp, "#wf-reset-view")
     await click_at(cdp, rx, ry)
     await settle(cdp)
-    cam4 = await cdp.js("({...camera})")
+    cam4 = await cdp.js("({...wfView.camera})")
     check(f"  Reset view brings back the start ({cam4})", cam4 == {"az": 30, "el": 25, "zoom": 1}, cam4)
     gx, gy = await centre_of(cdp, "#wf-gimbal")
     await click_at(cdp, gx, gy)  # the gimbal off again
@@ -411,7 +413,7 @@ async def gpu_checks(cdp, base, out):
     await asyncio.sleep(0.3)
     await settle(cdp)
     await fresh(cdp)
-    after = await cdp.js("({gl: !!plot.glArea, mode: glState.mode, angle: $('wf-angle').disabled,"
+    after = await cdp.js("({gl: !!plot.glArea, mode: wfView.mode(), angle: $('wf-angle').disabled,"
                          " note: $('wf-message').textContent})")
     g = await cdp.js(GEOMETRY)
     lost_img = await plot_area(cdp, g)
@@ -434,7 +436,7 @@ async def gpu_checks(cdp, base, out):
     check(f"  Automatic chosen after WebGL: drawn by WebGL 300 ms later ({back['mode']}), the retired context's loss "
           "not taken for the new one's", back["gl"] and back["mode"] == "gl-gpu", back)
     # a batch of rows taken while the frequency axis is switched, the axis switched back before the next draw
-    # (webgl_drawing_review.md, correctness case 4): glAdd skips the batch, its columns not the ring's, and clears the
+    # (webgl_drawing_review.md, correctness case 4): the drawing's add (wf3dview.js) skips the batch, its columns not the ring's, and clears the
     # ring's key, so that the next draw fills the ring again, its newest row the newest slice's. WebGL is chosen again
     # from 2D first, a switch that retires no WebGL area, so that the window draws with WebGL and holds a ring.
     await set_wf(cdp, "2d")
