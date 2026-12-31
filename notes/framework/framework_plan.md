@@ -51041,3 +51041,42 @@ The build takes four times, the factor the user named, unless the user sets anot
 *Figure 529. A curve fit's model at four times as many points: the gateway computes the response exactly in continuous
 time at each point, so only the count of points changes, a setting with the cases of Section 180.4. Drawing:
 `scripts_archive/time_interp/fig_time_interp_designs.py`.*
+
+### 180.5 As built: the Time response panel alone, way (a) for the newest impulse, 4000 points for a fit
+
+The user chose way (a) for the newest impulse and added that only the Time response panel changes: the Impulse response
+panel above it keeps drawing the impulse's samples as measured, through code of its own (`drawImpulse`,
+`frontend/web/fra.js`) that nothing here touches.
+
+- *The inverse transform* (`fra_time_from_response`, `gateway/src/fra_calc.cpp`) pads the half spectrum with zeros to
+  four times its length as Eq. 579 does, the bin at $f_s/2$ halved, and inverse-transforms $4N$ points. Its window, its
+  peak, its rise time and its overshoot are counted at $4 f_s$, and the cap on the points sent is 4096 times the factor.
+  The request's `oversample`, 4 by default and at most 8, sets the factor; the page sends none.
+- *The newest impulse* (`fra_time_from_impulse`, the same file) is asked for by the page in a third mode of the
+  `time_response` message, `measured`, with the run, its origin, the window and the units' ratio. The gateway answers
+  from the impulse it keeps for the gate, or refuses with "The impulse response is no longer available." when it keeps
+  another run's. The stretch around the window is the window with a margin of its own length, but at least 1024
+  samples, on either side, rounded up to a power of two of at least 2048. It is at most $2^{18}$ samples, its margins
+  shrinking for a longer window, and a window that leaves less than 1024 samples of margin comes as measured. The page
+  keys its cache by a count of the impulses it has shown, so that a later partial average of the same run is asked for
+  again, and no longer sums the samples itself (`timeDirectFromImpulse` removed). The panel's line shows the final value
+  for the step and no peak for the impulse, as before.
+- *A curve fit's model* is asked for at 4000 points (`TIME_FIT_POINTS` in `fra.js`).
+- *The panel's information bubble* says that the measured curves come four times as finely, the spectrum padded with
+  zeros, that the Impulse response panel shows the samples as measured, and that a fit is drawn at 4000 points. Its
+  first item now also names impulse measurements other than the newest, which the inverse transform has always served.
+- *The interface*: interfaces.md Section 13.15 describes the `time_response` message and its reply `fra_time` in their
+  three modes, which the interface had not listed before. The manual's Chapters 9, 23 and 24 say how the curves are
+  sampled, and Chapter 23 cites the section of Smith's book on zero padding.
+
+**Checked.** `gateway/checks/fra_check.cpp` gained 23 checks, and all its 335 pass. Eq. 579 holds for an RC low-pass
+measured from 10 Hz to 10 kHz: every fourth sample of the padded transform equals the unpadded one's to
+$1.5 \times 10^{-16}$ of the peak, and the padded transform at 48 kHz equals the unpadded one at 192 kHz sample for
+sample, as it must when the taper ends below a quarter of the rate. For the measured mode, a Gaussian pulse of
+$\sigma = 4$ samples gives every fourth point equal to a measured sample to $1.1 \times 10^{-16}$, the points between
+equal to the pulse to $3.0 \times 10^{-8}$, the rounding of its float samples, and the step's final value 14.179631
+against $2\sigma\sqrt{\pi} = 14.179631$ with the ratio 2. The handler answers the mode for the run it keeps and refuses
+another. The earlier checks of the RC response at 1 and 5 ms still pass. `frontend/checks/fra_page_check.js` passes its
+585 checks, and `fra_time_render_check.py`, which draws the panel in a headless browser with the compiled gateway's
+replies, passes: the measured step's overshoot reads 44.3 % against the fit's exact 44.4 %. The gateway built with no
+compiler warning. Not checked: the measured mode on a real impulse measurement in the program.

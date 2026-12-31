@@ -456,7 +456,8 @@ $K_\omega\,\delta(u)$, which the plotted impulse response leaves out and notes; 
 step. The final value is $K_\omega \prod(-z_i)/\prod(-p_k)$. Poles that coincide within $10^{-6}$ of their size go
 instead through a state-space model of the model, marched from sample to sample by a matrix exponential
 [@almohy2009]. The step response's rise time from 10 to 90 % and its overshoot in % of the final value follow Åström
-and Murray's definitions [@astrom_murray, §6.3, p. 6-21, Fig. 6.9].
+and Murray's definitions [@astrom_murray, §6.3, p. 6-21, Fig. 6.9]. The page asks for the response at 4000 points
+spread evenly over the window.
 
 **The scripts.** Save .m and Save .py write the measurement and the table as MATLAB and Python scripts: the
 frequencies `f_hz`, the response `H` and its `snr_db`; the roots in hertz and in radians per second, `z = 2*pi*z_hz`

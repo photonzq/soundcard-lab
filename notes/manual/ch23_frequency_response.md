@@ -1282,7 +1282,15 @@ the phase is not smoothed. The Time response panel's curve for a stepped sine co
 the uniform grid of an inverse transform, the magnitude in dB against $\log f$ and the unwrapped phase against $f$.
 Below the lowest point, DC Hold holds that point's value down to 0 Hz and Taper (AC) tapers it to 0 with a half Hann
 window; above Stop, a half Hann window rolls the response off up to
-$\max(1.25 f_\mathrm{hi},\ f_\mathrm{hi} + 4\Delta f)$, with $\Delta f$ the grid's spacing. The rise time from 10 to
+$\max(1.25 f_\mathrm{hi},\ f_\mathrm{hi} + 4\Delta f)$, with $\Delta f$ the grid's spacing, at most half the rate $f_s$.
+The half spectrum, from 0 Hz to $f_s/2$ on the grid $\Delta f = f_s/N$, is then padded with zeros to four times its
+length, and the inverse transform of $4N$ points gives samples $1/(4 f_s)$ apart. Every fourth is the sample that the
+$N$-point transform gives, and those between are the same band-limited response, its periodic interpolation
+[@smith_mdft_interp]: the curve shows the response between the samples without changing it. The bin at $f_s/2$, which
+the taper leaves at 0, is halved, since the longer transform would count it twice. The newest impulse measurement's
+curve is made four times as fine in the same way, from the spectrum of a stretch of the measured impulse around the
+window, with a margin of the window's own length, at least 1024 samples, on either side, so that the stretch's ends,
+which the transform joins, stay away from the window. The rise time from 10 to
 90 % and the overshoot follow Åström and Murray's definitions [@astrom_murray, §6.3, p. 6-21]. A curve fit's time
 response is exact instead ([@eq:fit-time]).
 

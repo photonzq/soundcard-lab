@@ -398,7 +398,11 @@ draws every measurement shown, and the curve fit's response, with an optional co
 and of the curve fit's model: for the newest impulse from the impulse measured; for the stepped sine, another impulse
 measurement or a curve drawn relative to the reference by an inverse transform of the response interpolated onto a
 uniform grid, with **DC** Hold or Taper (AC) setting what is assumed below the lowest frequency measured; and for a fit
-exactly, from its poles and zeros ([@sec:fit-tables]). **Span** runs from 1 to 500 ms, 50 by default. Its line gives,
+exactly, from its poles and zeros, at 4000 points across the window ([@sec:fit-tables]). The measured curves come four
+times as finely as the measurement's sample rate: the gateway pads the spectrum with zeros to four times its length
+before the inverse transform, and the newest impulse's in the same way, which shows the response between the samples
+without changing it ([@sec:fr-gate-norm]). The **Impulse response** panel above still shows the impulse's samples as
+measured. **Span** runs from 1 to 500 ms, 50 by default. Its line gives,
 for the step response, the final value, the rise time from 10 to 90 % and the overshoot, and for the impulse response
 its peak in 1/s and any feedthrough; **Save CSV** writes the curves.
 

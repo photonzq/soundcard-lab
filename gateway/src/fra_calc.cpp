@@ -747,10 +747,13 @@ std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freq
 // half-window) and above the highest (faded to 0 by a Hann half-window, the phase continued with its last slope),
 // and transformed with a Hermitian half spectrum, so that the impulse response is real. The sample at n of the
 // inverse DFT, with fft_reald_inverse's 1/N (engine/src/fft.h), is h(n / fs) / fs for a continuous response h, which
-// is why the impulse is reported times fs, in 1/s, and the step is its running sum. Samples at negative times come
-// from the end of the circular result. The thresholds and limits of this function (150 deg, 2.05, 2.5, 48 kHz, the
-// window clamps, the FFT lengths 2048 to 131072, 1.25 f_hi plus 4 bins, n_fft / 4 and n_fft / 2, 4096 output points,
-// 1e-12) are design choices, introduced with the FRA page's time-response panel; each is described where it is used.
+// is why the impulse is reported times fs, in 1/s, and the step is its running sum. The half spectrum is padded with
+// zeros to oversample times its length before the inverse transform (framework_plan.md, Section 180.2, Eq. 579), so
+// that the samples come at oversample * fs, and the same holds with that rate. Samples at negative times come from the
+// end of the circular result. The thresholds and limits of this function (150 deg, 2.05, 2.5, 48 kHz, the window
+// clamps, the FFT lengths 2048 to 131072 before the padding, 1.25 f_hi plus 4 bins, n_long / 4 and n_long / 2, 4096
+// output points per unit of oversample, oversample at most 8, 1e-12) are design choices, introduced with the FRA
+// page's time-response panel and its Section 180; each is described where it is used.
 FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     FraTimeResult res;
     const size_t n_in = std::min({rq.freq_hz.size(), rq.mag_db.size(), rq.phase_deg.size()});
@@ -883,13 +886,33 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         }
     }
 
-    FftRealD* plan = fft_reald_create(n_fft);
+    // Four times as finely, as the user asked (framework_plan.md, Section 180.2, Eq. 579): the half spectrum above, on
+    // the grid df = fs / n_fft up to fs / 2, padded with zeros to over * n_fft points, so that the inverse transform
+    // gives the same band-limited response at over * fs: every over-th sample equals the n_fft-point transform's, and
+    // the samples between are the same trigonometric sum (J. O. Smith III, "Mathematics of the Discrete Fourier
+    // Transform (DFT)", 2nd ed., W3K Publishing, 2007, section "Periodic Interpolation (Spectral Zero Padding)",
+    // https://ccrma.stanford.edu/~jos/mdft/Periodic_Interpolation_Spectral_Zero.html). The bin at fs / 2, the Nyquist
+    // bin of the n_fft-point transform and an ordinary bin of the longer one, is halved so that it counts once in
+    // every over-th sample, as the shorter transform counts it (it is 0 here: the taper ends at hf_stop <= fs / 2).
+    // The factor is the request's oversample, 4 by default (the user's choice), at most 8, a design choice that keeps
+    // the transform at most 2^20 points; 1 gives one sample per sample period.
+    const uint32_t over = std::clamp<uint32_t>(rq.oversample, 1u, 8u);
+    const uint32_t n_long = n_fft * over;
+    const double fs_t = fs * static_cast<double>(over);  // the rate of the samples returned
+    std::vector<double> spec_long(2 * (static_cast<size_t>(n_long) / 2 + 1), 0.0);
+    std::copy(spec.begin(), spec.end(), spec_long.begin());
+    if (over > 1) {
+        spec_long[2 * (n_half - 1)] *= 0.5;
+        spec_long[2 * (n_half - 1) + 1] *= 0.5;
+    }
+
+    FftRealD* plan = fft_reald_create(n_long);
     if (!plan) {
         res.error = "Could not allocate FFT plan.";
         return res;
     }
-    std::vector<double> h(n_fft, 0.0);
-    const int rc = fft_reald_inverse(plan, spec.data(), h.data());
+    std::vector<double> h(n_long, 0.0);
+    const int rc = fft_reald_inverse(plan, spec_long.data(), h.data());
     fft_reald_destroy(plan);
     if (rc != 0) {
         res.error = "Inverse FFT failed.";
@@ -897,11 +920,12 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     }
 
     // The window shown: at most a quarter of the circular result before t = 0 and half after it, so the two never
-    // overlap (n_fft / 4 + n_fft / 2 < n_fft); design choices.
-    const int64_t max_pre = static_cast<int64_t>(n_fft / 4);
-    const int64_t max_post = static_cast<int64_t>(n_fft / 2);
-    const int64_t n_pre = std::min<int64_t>(max_pre, static_cast<int64_t>(std::llround(pre_ms * fs / 1000.0)));
-    const int64_t n_post = std::min<int64_t>(max_post, std::max<int64_t>(1, static_cast<int64_t>(std::llround(post_ms * fs / 1000.0))));
+    // overlap (n_long / 4 + n_long / 2 < n_long); design choices. Counted in the padded transform's samples, at fs_t.
+    const int64_t max_pre = static_cast<int64_t>(n_long / 4);
+    const int64_t max_post = static_cast<int64_t>(n_long / 2);
+    const int64_t n_pre = std::min<int64_t>(max_pre, static_cast<int64_t>(std::llround(pre_ms * fs_t / 1000.0)));
+    const int64_t n_post =
+        std::min<int64_t>(max_post, std::max<int64_t>(1, static_cast<int64_t>(std::llround(post_ms * fs_t / 1000.0))));
     const int64_t total = n_pre + n_post + 1;
 
     std::vector<double> h_win(static_cast<size_t>(total));
@@ -911,10 +935,10 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     int64_t peak_idx = 0;
     for (int64_t i = 0; i < total; ++i) {
         const int64_t m_idx = i - n_pre;
-        const size_t src = static_cast<size_t>(m_idx < 0 ? static_cast<int64_t>(n_fft) + m_idx : m_idx);
+        const size_t src = static_cast<size_t>(m_idx < 0 ? static_cast<int64_t>(n_long) + m_idx : m_idx);
         const double hi = h[src];
         running += hi;
-        h_win[static_cast<size_t>(i)] = hi * fs;  // continuous-time density (1/s)
+        h_win[static_cast<size_t>(i)] = hi * fs_t;  // continuous-time density (1/s)
         s_win[static_cast<size_t>(i)] = running;
         if (std::fabs(h_win[static_cast<size_t>(i)]) > peak_abs) {
             peak_abs = std::fabs(h_win[static_cast<size_t>(i)]);
@@ -922,10 +946,12 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         }
     }
 
-    // Decimate stride if the requested window has > 4096 samples so JSON payloads stay light.
-    // (4096 a design choice; every stride-th sample is kept, with no low-pass first, which suits a curve to be drawn,
-    // not a signal to be processed.)
-    const size_t stride = total > 4096 ? static_cast<size_t>((total + 4095) / 4096) : 1;
+    // Decimate stride if the requested window has more than cap samples so JSON payloads stay light. The cap is 4096
+    // per unit of oversample, so that the padding keeps a window's stride and sends that many times the points
+    // (Section 180.2; 4096 a design choice; every stride-th sample is kept, with no low-pass first, which suits a curve
+    // to be drawn, not a signal to be processed).
+    const int64_t cap = int64_t{4096} * over;
+    const size_t stride = total > cap ? static_cast<size_t>((total + cap - 1) / cap) : 1;
     const size_t n_out = (static_cast<size_t>(total) + stride - 1) / stride;
     res.impulse.resize(n_out);
     res.step.resize(n_out);
@@ -936,13 +962,14 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     }
 
     res.ok = true;
-    res.sample_rate = fs;
-    res.n_fft = n_fft;
-    res.t0_ms = -static_cast<double>(n_pre) * 1000.0 / fs;
-    res.dt_ms = static_cast<double>(stride) * 1000.0 / fs;
+    res.sample_rate = fs_t;
+    res.n_fft = n_long;
+    res.oversample = over;
+    res.t0_ms = -static_cast<double>(n_pre) * 1000.0 / fs_t;
+    res.dt_ms = static_cast<double>(stride) * 1000.0 / fs_t;
     res.steady_state = spec[0];
     res.peak_impulse = h_win[static_cast<size_t>(peak_idx)];
-    res.peak_time_ms = static_cast<double>(peak_idx - n_pre) * 1000.0 / fs;
+    res.peak_time_ms = static_cast<double>(peak_idx - n_pre) * 1000.0 / fs_t;
 
     // Step metrics (rise time 10%-90% and overshoot %) when steady_state is non-zero.
     // As pz_step_metrics in pz_fit.cpp, after K. J. Astrom and R. M. Murray, Feedback Systems, 2nd ed., v3.1.5 (2020),
@@ -956,12 +983,12 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         double peak_s = 0.0;
         double t10 = kNaN, t90 = kNaN;
         for (int64_t i = 0; i < total; ++i) {
-            const double ti = static_cast<double>(i - n_pre) * 1000.0 / fs;
+            const double ti = static_cast<double>(i - n_pre) * 1000.0 / fs_t;
             const double v = sgn * s_win[static_cast<size_t>(i)];
             if (v > peak_s) peak_s = v;
             if (i > 0) {
                 const double v0 = sgn * s_win[static_cast<size_t>(i - 1)];
-                const double t0 = static_cast<double>(i - 1 - n_pre) * 1000.0 / fs;
+                const double t0 = static_cast<double>(i - 1 - n_pre) * 1000.0 / fs_t;
                 if (!std::isfinite(t10) && v0 < 0.1 * target && v >= 0.1 * target && v > v0)
                     t10 = t0 + (ti - t0) * (0.1 * target - v0) / (v - v0);
                 if (std::isfinite(t10) && !std::isfinite(t90) && v0 < 0.9 * target && v >= 0.9 * target && v > v0)
@@ -971,6 +998,116 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         if (std::isfinite(t10) && std::isfinite(t90) && t90 >= t10) res.step_rise_ms = t90 - t10;
         if (peak_s > 0.0) res.step_overshoot_pct = std::max(0.0, (peak_s / target - 1.0) * 100.0);
     }
+    return res;
+}
+
+// The Time response of the newest impulse as measured (framework_plan.md, Section 180.3, way (a), the user's choice;
+// the FRA page's Impulse response panel still draws the samples as measured). The window is the one the page cut from
+// the impulse's own samples before (timeDirectFromImpulse, frontend/web/fra.js): round(pre fs) samples before the
+// origin (the peak, or t = 0) to round(post fs) after it. It is made oversample times as fine by the padding of Eq. 579
+// applied to a stretch around it: the window with a margin of the window's own length, but at least 1024 samples, on
+// either side, rounded up to a power of two of at least 2048 and centred on the window, the frames outside the record
+// taken as 0, as the page took them. The stretch is periodic in the transform, so its ends meet; their values ring into
+// the window with an envelope falling as 1/(pi d) at d samples from an end (the sinc's), which the margins keep at least
+// a window's length away. The forward transform has no 1/N and the inverse a 1/(over N), so the inverse's samples are
+// the measured ones divided by over at every over-th sample: times fs_t = over * fs they are the impulse in 1/s, as fs
+// times a measured sample was, and their running sum is the step, as the measured samples' was. Impulse and step are
+// scaled by ratio, the units' scale the page applied, and steady_state is the last step value sent, as the page gave it.
+// Design choices: the stretch is at most 2^18 samples (5.5 s at 48 kHz), its margins shrinking to fit a longer window,
+// and a window that leaves less than 1024 samples of margin is returned as measured (oversample 1); the pre and post
+// clamps, oversample's bound and the cap on the points sent are fra_time_from_response's.
+FraTimeResult fra_time_from_impulse(const FraImpulse& imp, const FraTimeMeasuredRequest& rq) {
+    FraTimeResult res;
+    const double fs = static_cast<double>(imp.sample_rate);
+    const int64_t n_rec = static_cast<int64_t>(imp.samples.size());
+    if (!(fs > 0.0) || n_rec == 0) {
+        res.error = "The impulse response is not available.";
+        return res;
+    }
+    const double pre_ms = std::clamp(std::isfinite(rq.pre_ms) ? rq.pre_ms : 5.0, 0.0, 500.0);
+    const double post_ms = std::clamp(std::isfinite(rq.post_ms) ? rq.post_ms : 50.0, 0.1, 2000.0);
+    const double ratio = std::isfinite(rq.ratio) ? rq.ratio : 1.0;
+    const int64_t origin = rq.at_peak ? imp.peak_frame : 0;
+    const int64_t n_pre = std::max<int64_t>(0, static_cast<int64_t>(std::llround(pre_ms * fs / 1000.0)));
+    const int64_t n_post = std::max<int64_t>(1, static_cast<int64_t>(std::llround(post_ms * fs / 1000.0)));
+    const int64_t first = origin - n_pre;  // the window's first frame (t = 0 at frame 0)
+    const int64_t win = n_pre + n_post + 1;
+    auto sample = [&](int64_t frame) {  // a measured sample, 0 outside the record
+        const int64_t idx = frame - imp.first_frame;
+        return idx >= 0 && idx < n_rec ? static_cast<double>(imp.samples[static_cast<size_t>(idx)]) : 0.0;
+    };
+    const int64_t kStretchMax = int64_t{1} << 18, kMarginMin = 1024;
+    const int64_t margin = std::min(std::max(win, kMarginMin), std::max<int64_t>(0, (kStretchMax - win) / 2));
+    uint32_t over = std::clamp<uint32_t>(rq.oversample, 1u, 8u);
+    if (margin < kMarginMin) over = 1;  // no room for a margin: the window's samples as measured
+
+    // d[m], the window's samples at fs_t: d[over * i] is the i-th measured sample divided by over, so that d * fs_t is
+    // the impulse in 1/s and the running sum of d the step, at any over
+    const double fs_t = fs * static_cast<double>(over);
+    const int64_t total = static_cast<int64_t>(over) * (win - 1) + 1;
+    std::vector<double> d(static_cast<size_t>(total), 0.0);
+    uint32_t n_used = 0;
+    if (over == 1) {
+        for (int64_t i = 0; i < win; ++i) d[static_cast<size_t>(i)] = sample(first + i);
+    } else {
+        int64_t n_s = 2048;
+        while (n_s < win + 2 * margin) n_s <<= 1;
+        const int64_t s0 = first - (n_s - win) / 2;  // the stretch's first frame, the window in its middle
+        const int64_t n_long = n_s * static_cast<int64_t>(over);
+        std::vector<double> x(static_cast<size_t>(n_s)), work(static_cast<size_t>(n_s));
+        for (int64_t i = 0; i < n_s; ++i) x[static_cast<size_t>(i)] = sample(s0 + i);
+        // the forward transform's half spectrum fills the first n_s / 2 + 1 bins, the rest stay 0 (Eq. 579); the bin
+        // at half the rate, real for a real stretch, is halved so that it counts once in every over-th sample
+        std::vector<double> spec(2 * (static_cast<size_t>(n_long) / 2 + 1), 0.0);
+        const size_t n_half = static_cast<size_t>(n_s) / 2 + 1;
+        FftRealD* fwd = fft_reald_create(static_cast<uint32_t>(n_s));
+        FftRealD* inv = fwd ? fft_reald_create(static_cast<uint32_t>(n_long)) : nullptr;
+        if (!fwd || !inv) {
+            if (fwd) fft_reald_destroy(fwd);
+            res.error = "Could not allocate FFT plan.";
+            return res;
+        }
+        int rc = fft_reald_forward(fwd, x.data(), spec.data(), work.data());
+        spec[2 * (n_half - 1)] *= 0.5;
+        spec[2 * (n_half - 1) + 1] *= 0.5;
+        std::vector<double> y(static_cast<size_t>(n_long), 0.0);
+        if (rc == 0) rc = fft_reald_inverse(inv, spec.data(), y.data());
+        fft_reald_destroy(fwd);
+        fft_reald_destroy(inv);
+        if (rc != 0) {
+            res.error = "Inverse FFT failed.";
+            return res;
+        }
+        const int64_t off = static_cast<int64_t>(over) * (first - s0);
+        for (int64_t m = 0; m < total; ++m) d[static_cast<size_t>(m)] = y[static_cast<size_t>(off + m)];
+        n_used = static_cast<uint32_t>(n_long);
+    }
+
+    // every stride-th sample sent past the cap, as in fra_time_from_response
+    const int64_t cap = int64_t{4096} * over;
+    const size_t stride = total > cap ? static_cast<size_t>((total + cap - 1) / cap) : 1;
+    const size_t n_out = (static_cast<size_t>(total) + stride - 1) / stride;
+    res.impulse.resize(n_out);
+    res.step.resize(n_out);
+    double running = 0.0;
+    size_t next = 0;
+    for (int64_t m = 0; m < total; ++m) {
+        running += d[static_cast<size_t>(m)] * ratio;
+        if (static_cast<size_t>(m) % stride == 0 && next < n_out) {
+            res.impulse[next] = d[static_cast<size_t>(m)] * fs_t * ratio;
+            res.step[next] = running;
+            ++next;
+        }
+    }
+    res.ok = true;
+    res.sample_rate = fs_t;
+    res.n_fft = n_used;
+    res.oversample = over;
+    res.t0_ms = -static_cast<double>(n_pre) * 1000.0 / fs;
+    res.dt_ms = static_cast<double>(stride) * 1000.0 / fs_t;
+    res.steady_state = n_out > 0 ? res.step[n_out - 1] : 0.0;
+    res.peak_impulse = kNaN;  // the page showed no peak for the measured curve, and is shown none
+    res.peak_time_ms = kNaN;
     return res;
 }
 

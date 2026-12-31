@@ -1268,6 +1268,105 @@ int main(int argc, char** argv) {
         check_num("stepped IFFT AC taper: steady_state == 0", tac.steady_state, 0.0, 1e-12);
     }
 
+    // Section 180.2, Eq. 579: the spectrum padded with zeros to four times its length gives the same band-limited
+    // response four times as finely. An RC low-pass (fc = 500 Hz) measured from 10 Hz to 10 kHz: every fourth sample of
+    // the padded transform (oversample 4, the default) equals the unpadded one's (oversample 1); and since the taper
+    // ends at 1.25 f_hi = 12.5 kHz, below half of either rate, the padded transform at 48 kHz holds the same half
+    // spectrum on the same grid as the unpadded one at 192 kHz (N scales with the rate), so the two agree sample for
+    // sample.
+    {
+        FraTimeRequest trq;
+        const double fc = 500.0;
+        for (int i = 0; i < 120; ++i) {
+            const double f = 10.0 * std::pow(1000.0, static_cast<double>(i) / 119.0);
+            const std::complex<double> h = 1.0 / std::complex<double>(1.0, f / fc);
+            trq.freq_hz.push_back(f);
+            trq.mag_db.push_back(20.0 * std::log10(std::abs(h)));
+            trq.phase_deg.push_back(std::arg(h) * 180.0 / 3.14159265358979323846);
+        }
+        trq.sample_rate = 48000.0;
+        trq.pre_ms = 2.0;
+        trq.post_ms = 10.0;
+        trq.oversample = 1;
+        const FraTimeResult t1 = fra_time_from_response(trq);
+        trq.oversample = 4;
+        const FraTimeResult t4 = fra_time_from_response(trq);
+        trq.sample_rate = 192000.0;
+        trq.oversample = 1;
+        const FraTimeResult t192 = fra_time_from_response(trq);
+        check_bool("Eq. 579: the three transforms ok", t1.ok && t4.ok && t192.ok, true);
+        check_num("Eq. 579: oversample reported", t4.oversample, 4.0, 0.0);
+        check_num("Eq. 579: the samples' rate, 4 x 48 kHz", t4.sample_rate, 192000.0, 0.0);
+        check_num("Eq. 579: the padded transform's length, 4 N", t4.n_fft, 4.0 * t1.n_fft, 0.0);
+        check_num("Eq. 579: spacing a quarter of the unpadded (ms)", t4.dt_ms, t1.dt_ms / 4.0, 1e-15);
+        check_num("Eq. 579: points 4 (n - 1) + 1", static_cast<double>(t4.impulse.size()),
+                  4.0 * static_cast<double>(t1.impulse.size() - 1) + 1.0, 0.0);
+        check_num("Eq. 579: as many points as unpadded at 192 kHz", static_cast<double>(t4.impulse.size()),
+                  static_cast<double>(t192.impulse.size()), 0.0);
+        double peak = 0.0, err4 = 0.0, err192 = 0.0;
+        for (double v : t1.impulse) peak = std::max(peak, std::fabs(v));
+        for (size_t n = 0; n < t1.impulse.size() && 4 * n < t4.impulse.size(); ++n)
+            err4 = std::max(err4, std::fabs(t4.impulse[4 * n] - t1.impulse[n]));
+        for (size_t m = 0; m < t4.impulse.size() && m < t192.impulse.size(); ++m)
+            err192 = std::max(err192, std::fabs(t4.impulse[m] - t192.impulse[m]));
+        check_num("Eq. 579: every 4th padded sample is the unpadded one (of the peak)", err4 / peak, 0.0, 1e-12);
+        check_num("Eq. 579: padded at 48 kHz is unpadded at 192 kHz (of the peak)", err192 / peak, 0.0, 1e-12);
+        check_num("Eq. 579: steady state unchanged", t4.steady_state, t1.steady_state, 1e-15);
+    }
+
+    // Section 180.3, way (a): the newest impulse padded four times as finely on the gateway. A Gaussian pulse of sigma
+    // = 4 samples about frame 100, whose spectrum, exp(-(pi f sigma / fs)^2) of its peak, is e^-39.5 at half the rate, so
+    // that the pulse is band-limited to rounding, sampled at 48 kHz as floats in a record from frame -4800 on: every
+    // fourth point is a measured sample, the points between follow the pulse to its float rounding, the units' ratio
+    // scales impulse and step, and the step ends at the pulse's sum, sigma sqrt(pi) per unit height, times the ratio.
+    {
+        FraImpulse gp = {};
+        gp.run = 99;
+        gp.sample_rate = 48000;
+        gp.first_frame = -4800;
+        gp.peak_frame = 100;
+        gp.samples.resize(48000);
+        gp.end_frame = gp.first_frame + static_cast<int64_t>(gp.samples.size());
+        const double sigma = 4.0;
+        auto pulse = [&](double frame) { return std::exp(-std::pow((frame - 100.0) / sigma, 2.0)); };
+        for (size_t i = 0; i < gp.samples.size(); ++i)
+            gp.samples[i] = static_cast<float>(pulse(static_cast<double>(gp.first_frame + static_cast<int64_t>(i))));
+        FraTimeMeasuredRequest mq;
+        mq.at_peak = true;
+        mq.pre_ms = 1.0;
+        mq.post_ms = 2.0;
+        mq.ratio = 2.0;
+        const FraTimeResult tm = fra_time_from_impulse(gp, mq);
+        check_bool("measured, padded: ok", tm.ok, true);
+        check_num("measured, padded: oversample", tm.oversample, 4.0, 0.0);
+        check_num("measured, padded: t0, 48 samples before the peak (ms)", tm.t0_ms, -1.0, 1e-12);
+        check_num("measured, padded: spacing, a quarter of a sample (ms)", tm.dt_ms, 1000.0 / (4.0 * 48000.0), 1e-15);
+        check_num("measured, padded: points 4 x 144 + 1", static_cast<double>(tm.impulse.size()), 577.0, 0.0);
+        double e_at = 0.0, e_between = 0.0;
+        for (size_t m = 0; m < tm.impulse.size(); ++m) {
+            const double frame = 100.0 - 48.0 + static_cast<double>(m) / 4.0;  // origin 100 (the peak), 48 before it
+            const double v = tm.impulse[m] / (48000.0 * 2.0);                     // the measured scale, ratio out
+            if (m % 4 == 0) {
+                const size_t idx = static_cast<size_t>(static_cast<int64_t>(frame) - gp.first_frame);
+                e_at = std::max(e_at, std::fabs(v - static_cast<double>(gp.samples[idx])));
+            } else {
+                e_between = std::max(e_between, std::fabs(v - pulse(frame)));
+            }
+        }
+        check_num("measured, padded: every 4th point is a measured sample", e_at, 0.0, 1e-12);
+        check_num("measured, padded: points between follow the pulse (float samples)", e_between, 0.0, 1e-6);
+        check_num("measured, padded: steady state, the pulse's sum times the ratio", tm.steady_state,
+                  2.0 * sigma * std::sqrt(3.14159265358979323846), 1e-5);
+        mq.oversample = 1;
+        const FraTimeResult t1m = fra_time_from_impulse(gp, mq);
+        check_num("measured, oversample 1: the window's 145 samples", static_cast<double>(t1m.impulse.size()), 145.0,
+                  0.0);
+        double e1 = 0.0;
+        for (size_t i = 0; i < t1m.impulse.size() && 4 * i < tm.impulse.size(); ++i)
+            e1 = std::max(e1, std::fabs(t1m.impulse[i] - tm.impulse[4 * i]));
+        check_num("measured, oversample 1: every 4th padded point (of the scale)", e1 / (48000.0 * 2.0), 0.0, 1e-12);
+    }
+
     // time_response action via fra_handle (both mode=ifft and mode=pz).
     {
         g_sent.clear();
@@ -1278,6 +1377,8 @@ int main(int argc, char** argv) {
                        g_sent.back().second.find("\"ok\":true") != std::string::npos &&
                        g_sent.back().second.find("\"id\":\"t1\"") != std::string::npos,
                    true);
+        check_bool("fra_handle time_response ifft padded four times (Section 180.2)",
+                   !g_sent.empty() && g_sent.back().second.find("\"oversample\":4") != std::string::npos, true);
 
         g_sent.clear();
         handle_json(R"({"type":"fra","action":"time_response","id":"t2","mode":"pz","gain":1000,"delay":0,"zeros":[],"poles":[[-1000,0]],"t_start_ms":-1,"t_end_ms":5,"n_points":101})");
@@ -1286,6 +1387,22 @@ int main(int argc, char** argv) {
                    !g_sent.empty() && g_sent.back().second.find("\"type\":\"fra_time\"") != std::string::npos &&
                        g_sent.back().second.find("\"ok\":true") != std::string::npos &&
                        g_sent.back().second.find("\"id\":\"t2\"") != std::string::npos,
+                   true);
+
+        // mode=measured (Section 180.3, way (a)): the impulse of run 7, which the gateway keeps; another run refused
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"time_response","id":"t3","mode":"measured","run":7,"at_peak":true,"pre_ms":1,"post_ms":10,"ratio":1})");
+        check_bool("fra_handle time_response measured ok, padded four times",
+                   !g_sent.empty() && g_sent.back().second.find("\"mode\":\"measured\"") != std::string::npos &&
+                       g_sent.back().second.find("\"ok\":true") != std::string::npos &&
+                       g_sent.back().second.find("\"id\":\"t3\"") != std::string::npos &&
+                       g_sent.back().second.find("\"oversample\":4") != std::string::npos,
+                   true);
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"time_response","id":"t4","mode":"measured","run":999,"pre_ms":1,"post_ms":10})");
+        check_bool("fra_handle time_response measured of another run refused",
+                   !g_sent.empty() && g_sent.back().second.find("\"ok\":false") != std::string::npos &&
+                       g_sent.back().second.find("no longer available") != std::string::npos,
                    true);
     }
 

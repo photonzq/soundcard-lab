@@ -1249,6 +1249,7 @@ function requestGate() {
 // samples are here (ui_audit.md, FRA-12): the plots' column then changes once, not twice (gone, then back). The newer
 // impulse being fetched is `loadingImpulse`; a gate reply for the old one is no longer taken (the revision).
 let loadingImpulse = null;
+let impulseNo = 0;  // counts the impulses shown, so that the Time response asks again for a later one of the same run
 async function loadImpulse(data) {
     const controller = socket;
     loadingImpulse = data;
@@ -1279,6 +1280,7 @@ async function loadImpulse(data) {
     loadingImpulse = null;
     impulse = data;
     impulseSamples = samples;
+    ++impulseNo;
     decayUi.onImpulse();  // the pop-up, when open, asks for the new impulse's slices
     // the old gated result stays on show until the new gate's reply replaces it (requestGate below); on the stepped
     // method's view nothing of it shows, and the method's change asks for the new impulse's gate
@@ -3989,36 +3991,15 @@ function minPhaseFor(r, tag, chIdx, magDb, phaseUnwrapped, smoothVal, relId) {
 }
 
 // ---- Time response panel (step & impulse from stepped-sine IFFT, measured impulse, and pole-zero fits) --------------
+// A curve fit's model at four times the 1000 points the page asked for before, the factor the user named for the panel
+// (framework_plan.md, Section 180.4); the gateway takes up to 4096 (fra.cpp) and pz_time_response up to 16 384.
+const TIME_FIT_POINTS = 4000;
 function onTimeReply(m) {
     if (!m || typeof m.id !== "string") return;
     timePending.delete(m.id);
     if (timeCache.size > 80) timeCache.clear();
     timeCache.set(m.id, m);
     requestDraw("time");
-}
-
-function timeDirectFromImpulse(imp, samples, atPeak, preMs, postMs, ratio) {
-    const fs = imp.sample_rate;
-    const origin = atPeak ? imp.peak_frame : 0;
-    const nPre = Math.max(0, Math.round(preMs * fs / 1000));
-    const nPost = Math.max(1, Math.round(postMs * fs / 1000));
-    const first = origin - nPre, last = origin + nPost;
-    const total = last - first + 1;
-    const stride = total > 4096 ? Math.ceil(total / 4096) : 1;
-    const impulseOut = [], stepOut = [], tMs = [];
-    let acc = 0;
-    for (let i = 0; i < total; ++i) {
-        const idx = first + i - imp.first_frame;
-        const h = (idx >= 0 && idx < samples.length) ? samples[idx] * ratio : 0;
-        acc += h;
-        if (i % stride === 0) {
-            tMs.push((first + i - origin) * 1000 / fs);
-            impulseOut.push(h * fs);
-            stepOut.push(acc);
-        }
-    }
-    return {ok: true, mode: "measured", t_ms: tMs, impulse: impulseOut, step: stepOut,
-            steady_state: stepOut.length ? stepOut[stepOut.length - 1] : 0};
 }
 
 function requestTimeCalc(sig, payload) {
@@ -4044,12 +4025,19 @@ function timeDataForEntry(entry, rel, curve, dcHold, preMs, postMs, fsDefault) {
         const sig = `pz:${entry.id}:${gain.toPrecision(8)}:${t.delay}:${JSON.stringify(t.zeros)}:${JSON.stringify(t.poles)}:${preMs}:${postMs}`;
         return requestTimeCalc(sig, {
             mode: "pz", gain, delay: t.delay || 0, zeros: t.zeros || [], poles: t.poles || [],
-            t_start_ms: -preMs, t_end_ms: postMs, n_points: 1000,
+            t_start_ms: -preMs, t_end_ms: postMs, n_points: TIME_FIT_POINTS,
         });
     }
-    // Live measured impulse response: integrate directly without a round-trip.
+    // The newest impulse: its measured samples padded four times as finely by the gateway, which keeps the impulse, as
+    // the stepped sine's inverse transform is padded (framework_plan.md, Section 180.3, way (a), the user's choice). This
+    // panel only: the Impulse response panel draws the samples as measured. impulseNo tells a later partial average of
+    // the same run from the earlier one, whose curve the cache holds.
     if (!rel && r.method === "impulse" && impulse && impulseSamples && r.run === impulse.run) {
-        return timeDirectFromImpulse(impulse, impulseSamples, !!r.at_peak, preMs, postMs, sc.ratio);
+        const atPeak = !!r.at_peak;
+        const sig = `meas:${impulse.run}:${impulseNo}:${atPeak ? 1 : 0}:${preMs}:${postMs}:${sc.ratio}`;
+        return requestTimeCalc(sig, {
+            mode: "measured", run: impulse.run, at_peak: atPeak, pre_ms: preMs, post_ms: postMs, ratio: sc.ratio,
+        });
     }
     // Stepped-sine (or stored impulse / relative-to-Ref): direct IFFT on the gateway.
     const f = r.rows?.[0] || [];
@@ -4080,7 +4068,7 @@ function timeDataForOverlay(fitted, rel, preMs, postMs) {
     const sig = `pz:ov:${gain.toPrecision(8)}:${t.delay}:${JSON.stringify(t.zeros)}:${JSON.stringify(t.poles)}:${preMs}:${postMs}`;
     return requestTimeCalc(sig, {
         mode: "pz", gain, delay: t.delay || 0, zeros: t.zeros || [], poles: t.poles || [],
-        t_start_ms: -preMs, t_end_ms: postMs, n_points: 1000,
+        t_start_ms: -preMs, t_end_ms: postMs, n_points: TIME_FIT_POINTS,
     });
 }
 

@@ -586,7 +586,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line`, `instrument` or `custom`), `input_ohm` (the resistance in ohms that `custom` stands in with, a number above 0; written into the state once entered; impedance_plan.md, Section 9.2), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 or more), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role` (`device` from the Sweep panel's Clear, after a question; impedance_plan.md, Section 9.4); `spot_start` (with the settings) and `spot_stop`; `spot_clear` (the Spot reading's ×: code 65 starts the statistics of the spot's two demodulators again while the spot runs; impedance_plan.md, Section 9.5); `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
-| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer). From any page, also `fit` and `fit_cancel`, the curve fit of a measurement the page sends (Section 13.8) |
+| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer). From any page, also `fit` and `fit_cancel`, the curve fit of a measurement the page sends (Section 13.8); and `time_response`, the Time response panel's step and impulse responses, with `id` and the fields of its `mode` (Section 13.15) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -613,6 +613,7 @@ says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
 `"impedance"` for a run the Impedance page started, which the FRA page does not show as its own (ACT-1) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked), `excite_low_hz` and `excite_high_hz` (the band the excitation played, Section 13.12); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13), `gate_error_db` and `gate_error_deg` (the gate's own error on the same frequencies, only when the impulse came with the unity path's impulse and the gate holds the peak, Section 13.12) and `revision`; or `error` and `revision` |
+| `fra_time` | to the page that sent a `fra` `time_response` | the Time response panel's curve in the request's mode: the samples' times, `impulse` and `step` (Section 13.15) |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
 pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result, and flag bit 2 when that row is the
@@ -4743,6 +4744,38 @@ constants); `gateway/checks/fra_check.cpp` (the commands with no output, the res
 status kind); `gateway/checks/preset_check.cpp` (an empty FRA output list); `gateway/checks/gen_check.cpp` (its
 replayed trace sends a `fra_outputs` without a mask where it sent 0); `frontend/checks/fra_page_check.js` and
 `generator_page_check.js`.
+
+### 13.15 The time response: impulse and step, four times as finely
+
+The FRA page's Time response panel asks the gateway for each of its curves with the `fra` message's action
+`time_response`, and the gateway answers only the page that asked, with `fra_time`, computed with its lock released
+(`gateway/src/fra.cpp`). The page chooses an `id` per curve, which the reply returns. There are three modes:
+
+- `ifft`, the default, for a stepped sine, an impulse measurement other than the newest and a curve relative to the
+  reference: `f`, `mag_db` and `phase_deg` (wrapped or not), `sample_rate`, `dc_hold` (true by default: the lowest
+  point's gain held down to 0 Hz; false: tapered to 0) and `pre_ms` and `post_ms`, the window from `pre_ms` before
+  $t = 0$ to `post_ms` after it. The gateway interpolates the response onto the uniform grid of an inverse transform and
+  pads the spectrum with zeros to four times its length before transforming, so that the samples come at four times
+  the rate (framework_plan.md, Sections 180.1 and 180.2; `fra_time_from_response`, `gateway/src/fra_calc.cpp`).
+- `measured`, for the newest impulse measurement: `run`, `at_peak` (true: the window about the peak; false: about
+  $t = 0$), `pre_ms`, `post_ms` and `ratio` (the units' scale the page applies, 1 by default). The gateway cuts the
+  window from the impulse it keeps for the gate and makes it four times as fine by padding the spectrum of a stretch
+  around it (Section 180.3, way (a); `fra_time_from_impulse`). A run other than the one it keeps, or none, is refused
+  with "The impulse response is no longer available."
+- `pz`, for a curve fit's model: `gain`, `delay` (s), `zeros` and `poles` (pairs `[re, im]` in hertz, as the fit's
+  table holds them, Section 13.8), `t_start_ms`, `t_end_ms` and `n_points` (2 to 4096; the page asks for 4000): the
+  model's response computed exactly in continuous time (`pz_time_response`, `gateway/src/pz_fit.cpp`).
+
+`fra_time` carries `type`, `mode`, `id`, `ok`, and `error` when `ok` is false. For `ifft` and `measured` it carries
+`sample_rate` (the samples' rate, `oversample` times the rate transformed at), `n_fft` (the padded transform's length;
+0 for a measured window sent as measured), `oversample` (4, or 1 for a measured window too long to pad), `t0_ms` and
+`dt_ms` (the first point's time and the points' spacing), `impulse` (in 1/s) and `step` (the impulse's running sum, a
+ratio), every $k$-th sample of the window when it holds more than 4096 times `oversample`, and `steady_state` (the
+response at 0 Hz for `ifft`, the step's last value sent for `measured`). `ifft` adds `warning` (phase steps of more
+than 150° between neighbouring points), `peak_impulse` and `peak_time_ms`, and `step_rise_ms` and
+`step_overshoot_pct`, null when undefined. `pz` carries `t_ms`, `impulse`, `step`, `steady_state`, `step_rise_ms`,
+`step_overshoot_pct`, `has_delta`, `delta_weight` (the feedthrough's weight when the model has as many zeros as
+poles, left out of `impulse`), `delay_s` and, when there is one, `note`.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 

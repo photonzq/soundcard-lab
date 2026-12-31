@@ -1072,6 +1072,50 @@ bool fra_handle(const char* kind, const Msg* m) {
             return true;
         }
 
+        // mode == "measured": the newest impulse's samples, padded four times as finely (framework_plan.md, Section
+        // 180.3, way (a)), for the Time response panel; the run must be the one whose impulse the gateway keeps.
+        if (mode == "measured") {
+            int64_t req_run = -1;
+            const bool have_run = parse_int_arg(mget(m, "run"), &req_run);
+            FraTimeMeasuredRequest mq;
+            yyjson_val* apv = mget(m, "at_peak");
+            mq.at_peak = apv != nullptr && yyjson_is_true(apv);
+            mq.pre_ms = mnum(m, "pre_ms", 5.0);
+            mq.post_ms = mnum(m, "post_ms", 50.0);
+            mq.ratio = mnum(m, "ratio", 1.0);
+            FraTimeResult tr;
+            if (!g_has_impulse || !have_run || static_cast<uint64_t>(req_run) != g_impulse.run) {
+                tr.error = "The impulse response is no longer available.";
+            } else {
+                const FraImpulse imp_copy = g_impulse;  // copied under the lock, as for the gate
+                gw_unlock();
+                tr = fra_time_from_impulse(imp_copy, mq);
+                gw_lock();
+            }
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "type", "fra_time");
+            jset_str(d, o, "mode", "measured");
+            if (req_id) jset_val(d, o, "id", jcopy_imm(d, req_id));
+            else jset_null(d, o, "id");
+            jset_bool(d, o, "ok", tr.ok);
+            if (!tr.ok) {
+                jset_str(d, o, "error", tr.error);
+            } else {
+                jset_num(d, o, "sample_rate", tr.sample_rate);
+                jset_int(d, o, "n_fft", tr.n_fft);
+                jset_int(d, o, "oversample", tr.oversample);
+                jset_num(d, o, "t0_ms", tr.t0_ms);
+                jset_num(d, o, "dt_ms", tr.dt_ms);
+                jset_val(d, o, "impulse", push_num_arr(d, tr.impulse));
+                jset_val(d, o, "step", push_num_arr(d, tr.step));
+                jset_num(d, o, "steady_state", tr.steady_state);
+            }
+            emit_page(m->page, json_text(d, o));
+            yyjson_mut_doc_free(d);
+            return true;
+        }
+
         // Default: mode == "ifft" from a measured frequency response.
         FraTimeRequest rq;
         auto read_dbl_arr = [&](const char* key, std::vector<double>* out) {
@@ -1110,6 +1154,7 @@ bool fra_handle(const char* kind, const Msg* m) {
             if (!tr.warning.empty()) jset_str(d, o, "warning", tr.warning);
             jset_num(d, o, "sample_rate", tr.sample_rate);
             jset_int(d, o, "n_fft", tr.n_fft);
+            jset_int(d, o, "oversample", tr.oversample);
             jset_num(d, o, "t0_ms", tr.t0_ms);
             jset_num(d, o, "dt_ms", tr.dt_ms);
             jset_val(d, o, "impulse", push_num_arr(d, tr.impulse));

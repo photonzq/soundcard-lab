@@ -101,6 +101,9 @@ std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freq
 // (hold or smooth AC taper) and high-frequency roll-off taper, and returns h[n] * fs (1/s) and cumulative step s[n].
 // The defaults (48 kHz, DC held, 5 ms before and 50 ms after t = 0) are design choices; fra_time_from_response
 // raises the rate when it does not exceed 2.05 times the highest frequency and clamps the window (fra_calc.cpp).
+// oversample pads the spectrum with zeros to that many times its length, so that the samples come that many times as
+// finely (framework_plan.md, Section 180.2, Eq. 579): 4, the user's choice, by default; 1 gives one sample per sample
+// period, as before; at most 8.
 struct FraTimeRequest {
     std::vector<double> freq_hz;
     std::vector<double> mag_db;
@@ -109,14 +112,16 @@ struct FraTimeRequest {
     bool dc_hold = true;
     double pre_ms = 5.0;
     double post_ms = 50.0;
+    uint32_t oversample = 4;
 };
 
 struct FraTimeResult {
     bool ok = false;
     std::string error;
     std::string warning;
-    double sample_rate = 0.0;
-    uint32_t n_fft = 0;
+    double sample_rate = 0.0;  // the rate of the samples returned: oversample times the rate transformed at
+    uint32_t n_fft = 0;        // the length of the inverse transform, padded
+    uint32_t oversample = 1;   // the factor the spectrum was padded by (framework_plan.md, Section 180.2)
     double t0_ms = 0.0;
     double dt_ms = 0.0;
     std::vector<double> impulse;
@@ -129,6 +134,22 @@ struct FraTimeResult {
 };
 
 FraTimeResult fra_time_from_response(const FraTimeRequest& rq);
+
+// The Time response of a measured impulse, the FRA page's newest (framework_plan.md, Section 180.3, way (a), the
+// user's choice; the page's Impulse response panel still draws the samples as measured): the window from pre_ms before
+// the origin (the peak with at_peak, else t = 0) to post_ms after it, oversample times as finely by padding the
+// spectrum of a stretch around the window with zeros (Eq. 579); the impulse times ratio (the units' scale the page
+// applies) and times the rate, in 1/s, the step the running sum from the window's start, steady_state the last step
+// value sent.
+struct FraTimeMeasuredRequest {
+    bool at_peak = false;
+    double pre_ms = 5.0;
+    double post_ms = 50.0;
+    double ratio = 1.0;
+    uint32_t oversample = 4;
+};
+
+FraTimeResult fra_time_from_impulse(const FraImpulse& imp, const FraTimeMeasuredRequest& rq);
 
 // Minimum phase, excess phase, and minimum/excess group delay from a measured frequency response via Bode's
 // log-frequency Hilbert integral (FFT linear convolution on a padded uniform ln(f) grid with clamped band-edge
