@@ -12,8 +12,12 @@ pop-up from the panel's Decay button and reads: the request of the Room case; th
 label of the form beside its own field; a drawing in the plot; the cursor's readout; the Speaker case's request (the
 cumulative spectral decay); the burst decay's fields and request, the cursor's line emptied, its form's pairs; the band
 line's count of the slices drawn where the plot cannot hold all 201; Save CSV's text in REW's conventions, its band line
-without that count; a refusal on the message line. It saves a screenshot of each view and collects console errors and
-uncaught exceptions.
+without that count; the shared 3D drawing (wf3dview.js; framework_plan.md, Sections 181.4 to 181.6): on the processor
+Automatic draws in 2D and Projection's Perspective is drawn oblique and said so, WebGL chosen in Settings' 3D drawing
+draws the slices with the software renderer, the labels inside the plot area as page text, the perspective view with
+its labels and the gimbal, the cursor reading nothing there, the camera turned by a drag and kept under the pop-up's own
+key, Reset view, and the WebGL area given back when the pop-up closes and taken again when it opens; a refusal on the
+message line. It saves a screenshot of each view and collects console errors and uncaught exceptions.
 
     python frontend/checks/fra_decay_render_check.py [--out DIR]"""
 import argparse
@@ -280,7 +284,7 @@ async def run(args, out, received, go):
         check("the band line: the 63 Hz octave, its edges and the resolution",
               band_line == "63 Hz octave, 44.7 Hz to 89.1 Hz, resolution 1.67 Hz", band_line)
         pairs = json.loads(await cdp.js(PAIRS_JS))
-        check("the sliding window's form: 9 labels, each beside its own field", pairs["n"] == 18 and not pairs["bad"],
+        check("the sliding window's form: 10 labels, each beside its own field", pairs["n"] == 20 and not pairs["bad"],
               json.dumps(pairs))
         drawn = await cdp.js("(() => { const c = document.getElementById('fra-decay-plot'), x = c.getContext('2d'); "
                              "const d = x.getImageData(0, 0, c.width, c.height).data; const r0 = d[0], g0 = d[1], "
@@ -316,7 +320,7 @@ async def run(args, out, received, go):
         cursor = await cdp.js("document.getElementById('fra-decay-cursor').textContent")
         check("the cursor's line emptied by the new slices", cursor == "", cursor)
         pairs = json.loads(await cdp.js(PAIRS_JS))
-        check("the burst decay's form: 7 labels, each beside its own field", pairs["n"] == 14 and not pairs["bad"],
+        check("the burst decay's form: 8 labels, each beside its own field", pairs["n"] == 16 and not pairs["bad"],
               json.dumps(pairs))
         # 201 slices are more than the plot's height holds at 2 px a step: every s-th drawn, s dividing 200 where
         # that still draws at least half as many as fit, and the band line says how many
@@ -353,6 +357,7 @@ async def run(args, out, received, go):
             same = False
         check("  'written' and 'written_unix' after the title, the ISO text reading back as the Unix seconds",
               same, "; ".join(heads[1:3]))
+        await check_drawing(cdp, out)
         # a refusal on the message line
         await cdp.js("(() => { const s = document.getElementById('fra-decay-slices'); s.value = '1'; "
                      "s.dispatchEvent(new Event('change')); return true; })()")
@@ -364,6 +369,125 @@ async def run(args, out, received, go):
         check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:3]))
         task.cancel()
         await ws.close()
+
+
+# The shared 3D drawing (wf3dview.js; framework_plan.md, Sections 181.4 to 181.6) as the pop-up shows it: its plot
+# (globalThis.ScmPlots, which capture.js reads too), whether WebGL draws its plot area, the message line, and the gimbal
+# button and Reset view.
+STATE_JS = ("(() => { const P = (globalThis.ScmPlots || []).find(p => p.canvas.id === 'fra-decay-plot'); "
+            "const g = document.getElementById('fra-decay-gimbal'), r = document.getElementById('fra-decay-reset-view'); "
+            "return JSON.stringify({gl: !!(P && P.glArea), open: document.getElementById('fra-decay-dialog').open, "
+            "msg: document.getElementById('fra-decay-msg').textContent, gimbal: g.disabled, reset: r.disabled, "
+            "pressed: g.getAttribute('aria-pressed')}); })()")
+# The pixels unlike the plot area's background in its WebGL canvas, its last frame drawn again in this task first, as
+# capture.js does (the canvas keeps no drawing buffer between frames); -1 where WebGL does not draw.
+GL_PIXELS_JS = ("(() => { const P = (globalThis.ScmPlots || []).find(p => p.canvas.id === 'fra-decay-plot'); "
+                "if (!P || !P.glArea) return -1; P.glArea.repaint(); const s = P.glArea.canvas, "
+                "c = document.createElement('canvas'); c.width = s.width; c.height = s.height; "
+                "const x = c.getContext('2d'); x.drawImage(s, 0, 0); "
+                "const d = x.getImageData(0, 0, c.width, c.height).data, r0 = d[0], g0 = d[1], b0 = d[2]; let n = 0; "
+                "for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - r0) + Math.abs(d[i + 1] - g0) + "
+                "Math.abs(d[i + 2] - b0) > 30) n++; return n; })()")
+# The labels shown as page text over the plot area (wf3dview.js, labelAdd).
+LABELS_JS = ("JSON.stringify([...document.querySelectorAll('#fra-decay-dialog .wf-label')].filter(e => !e.hidden)"
+             ".map(e => e.textContent))")
+
+
+async def set_projection(cdp, value):
+    await cdp.js("(() => { const s = document.getElementById('fra-decay-projection'); "
+                 f"s.value = '{value}'; s.dispatchEvent(new Event('change')); return true; }})()")
+    await asyncio.sleep(0.5)
+
+
+async def cursor_at(cdp, fx, fy):
+    """The cursor's line after the pointer moves to (fx, fy) of the plot's box."""
+    await cdp.js("(() => { const c = document.getElementById('fra-decay-plot'), r = c.getBoundingClientRect(); "
+                 f"c.dispatchEvent(new PointerEvent('pointermove', {{clientX: r.left + r.width * {fx}, "
+                 f"clientY: r.top + r.height * {fy}, bubbles: true}})); return true; }})()")
+    return await cdp.js("document.getElementById('fra-decay-cursor').textContent")
+
+
+async def check_drawing(cdp, out):
+    """The pop-up drawn through the shared 3D view (wf3dview.js), the user's S1 and P1 (framework_plan.md, Section
+    181.5): drawn on the processor (--disable-gpu) Automatic draws in 2D, Perspective drawn oblique and said so; WebGL
+    chosen in Settings' 3D drawing (key wf), the software renderer draws the plot area, the slices and the labels as page
+    text, the perspective view with the gimbal and Reset view enabled, its labels at their projected places, the cursor
+    reading nothing there; the camera turned by a drag with the gimbal on and kept under the pop-up's own key, Reset view
+    bringing back its start; closing the pop-up gives back the WebGL area and opening it takes it again."""
+    print("the shared 3D drawing")
+    await set_projection(cdp, "perspective")
+    st = json.loads(await cdp.js(STATE_JS))
+    check("drawn on the processor, Automatic: the 2D canvas draws, no WebGL plot area", st["open"] and not st["gl"],
+          json.dumps(st))
+    check("  Perspective chosen: drawn oblique, the message line says so, the gimbal and Reset view disabled",
+          "Perspective needs the WebGL drawing" in st["msg"] and st["gimbal"] and st["reset"], json.dumps(st))
+    reading = await cursor_at(cdp, 0.45, 0.75)
+    check("  the cursor still reads, the slices being drawn oblique", " periods: " in reading, reading)
+    await set_projection(cdp, "oblique")
+    st = json.loads(await cdp.js(STATE_JS))
+    check("  Oblique again: no note of the view on the message line", "Perspective" not in st["msg"], st["msg"])
+    # WebGL chosen in Settings' 3D drawing: the software renderer draws, as WebGL accepts it
+    await cdp.js("ScmDisplay.set({wf: 'webgl'}), true")
+    await asyncio.sleep(1.0)
+    st = json.loads(await cdp.js(STATE_JS))
+    check("WebGL chosen in Settings' 3D drawing: the pop-up's plot area drawn by WebGL", st["gl"], json.dumps(st))
+    px = await cdp.js(GL_PIXELS_JS)
+    check("  the slices drawn by WebGL (pixels unlike the background, more than 5000)", px > 5000, str(px))
+    labels = json.loads(await cdp.js(LABELS_JS))
+    check("  the delays inside the plot area as page text (labels shown)", len(labels) > 0, json.dumps(labels))
+    reading = await cursor_at(cdp, 0.45, 0.75)
+    check("  the cursor reads in the oblique view drawn by WebGL", " periods: " in reading, reading)
+    await shot(cdp, out / "fra_decay_3_webgl_oblique.png")
+    await set_projection(cdp, "perspective")
+    st = json.loads(await cdp.js(STATE_JS))
+    check("Perspective by WebGL: the gimbal (off) and Reset view enabled, no note of the view",
+          not st["gimbal"] and not st["reset"] and st["pressed"] == "false" and "Perspective" not in st["msg"],
+          json.dumps(st))
+    px = await cdp.js(GL_PIXELS_JS)
+    check("  the stack drawn in perspective (pixels unlike the background, more than 5000)", px > 5000, str(px))
+    labels = json.loads(await cdp.js(LABELS_JS))
+    check("  its labels at their projected places as page text: the frequency unit, the level unit and the delays' "
+          "unit", "Hz" in labels and "dB" in labels and any(t.endswith(" periods") for t in labels), json.dumps(labels))
+    reading = await cursor_at(cdp, 0.45, 0.75)
+    check("  the cursor reads nothing in the perspective view", reading == "", reading)
+    await shot(cdp, out / "fra_decay_4_webgl_perspective.png")
+    # the camera: the gimbal on, a drag 100 px across turns it by 40° (0.4° a pixel), kept under the pop-up's own key
+    await cdp.js("document.getElementById('fra-decay-gimbal').click(), true")
+    box = json.loads(await cdp.js("JSON.stringify(document.getElementById('fra-decay-plot').getBoundingClientRect())"))
+    x0, y0 = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    await cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x0, y=y0)
+    await cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x0, y=y0, button="left", buttons=1, clickCount=1)
+    await cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x0 + 100, y=y0, button="left", buttons=1)
+    await cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=x0 + 100, y=y0, button="left", buttons=0,
+                   clickCount=1)
+    await asyncio.sleep(0.3)
+    kept = json.loads(await cdp.js("JSON.stringify([JSON.parse(localStorage.getItem('scm-decay-camera')), "
+                                   "JSON.parse(localStorage.getItem('scm-wf-camera'))])"))
+    check(f"the gimbal on: a drag 100 px across turns the camera from 30° to 70°, kept under scm-decay-camera "
+          f"({kept[0]}), the 3D waterfall's camera left alone ({kept[1]})",
+          kept[0] is not None and abs(kept[0]["az"] - 70) < 0.01 and kept[0]["el"] == 25 and kept[1] is None, json.dumps(kept))
+    await shot(cdp, out / "fra_decay_5_webgl_turned.png")
+    await cdp.js("document.getElementById('fra-decay-reset-view').click(), true")
+    await asyncio.sleep(0.3)
+    kept = json.loads(await cdp.js("localStorage.getItem('scm-decay-camera')"))
+    check(f"  Reset view: the camera's start again, kept ({kept})", kept == {"az": 30, "el": 25, "zoom": 1}, json.dumps(kept))
+    await cdp.js("document.getElementById('fra-decay-gimbal').click(), true")
+    # closing gives back the WebGL area, opening takes it again
+    await cdp.js("document.getElementById('fra-decay-close').click(), true")
+    await asyncio.sleep(0.5)
+    st = json.loads(await cdp.js(STATE_JS))
+    check("closed: the pop-up's WebGL area given back", not st["open"] and not st["gl"], json.dumps(st))
+    await cdp.js("document.getElementById('fra-room-decay-open').click(); true")
+    await asyncio.sleep(1.5)
+    st = json.loads(await cdp.js(STATE_JS))
+    px = await cdp.js(GL_PIXELS_JS)
+    check(f"  opened again: drawn by WebGL again, the stack drawn ({px} pixels)", st["open"] and st["gl"] and px > 5000,
+          json.dumps(st))
+    await set_projection(cdp, "oblique")
+    await cdp.js("ScmDisplay.set({wf: 'auto'}), true")
+    await asyncio.sleep(1.0)
+    st = json.loads(await cdp.js(STATE_JS))
+    check("Automatic again on the processor: the 2D canvas draws", st["open"] and not st["gl"], json.dumps(st))
 
 
 async def shot(cdp, path):

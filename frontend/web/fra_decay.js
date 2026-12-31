@@ -2,7 +2,11 @@
 // The decay views of the FRA page's impulse response, a pop-up of the Room acoustics panel (interfaces.md, Section
 // 13.10; framework_plan.md, Section 122): the sliding window, the cumulative spectral decay (CSD) and the burst decay,
 // which the gateway computes from the impulse it keeps (fra action "decay", reply fra_decay), drawn as slices one behind
-// another in 3D with wf3d.js, the first slice (the impulse's peak) at the back and the later ones toward the front. The
+// another in 3D, the first slice (the impulse's peak) at the back and the later ones toward the front. The drawing is
+// the shared 3D view's (wf3dview.js; framework_plan.md, Sections 181.4 to 181.6), the 3D waterfall window's too: by
+// WebGL or in 2D as Settings' 3D drawing chooses (display.js, wf), the WebGL area made when the pop-up opens and given
+// back when it closes; Projection draws the slices oblique or, by WebGL only, in perspective, its camera turned with the
+// gimbal button above the plot and kept by the browser (the user's S1 and P1, Section 181.5). The
 // band is the one picked in the Room acoustics table (Broadband the measured band, an octave row that octave). The
 // settings start from the Room or the Speaker case and are named as REW names them (Rise time, Window, Time range,
 // Slices, Smoothing; for the burst decay the band and the span in periods), so that REW, given the same impulse
@@ -14,7 +18,8 @@
 // high_hz}) or null; band() the room table's picked band ({label, low_hz, high_hz}) or null; fileStem(run) the start of
 // the measurement's file names, "fra-N" (as Save room's); panel the Room acoustics panel the dialog opens beside; button
 // its opener.
-// Loaded after plot.js (Plot, cssVar, TRACES, FONT, lineAt, niceStep, fmt, freqAxisOf), units.js and wf3d.js.
+// Loaded after plot.js (Plot, cssVar, TRACES, FONT, lineAt, niceStep, fmt, freqAxisOf), units.js, colormaps.js, wf3d.js,
+// sgramgl.js, wf3dgl.js and wf3dview.js.
 const FraDecay = (() => {
     // The two cases (framework_plan.md, Sections 122.7 and 122.8), each field editable after. The Speaker case's time
     // range is 9 ms, not the 10 ms first chosen: in the cumulative spectral decay the window's right end stays at the
@@ -58,7 +63,13 @@ const FraDecay = (() => {
                 "this measurement's impulse WAV and the same settings, REW should draw the same slices. Where " +
                 "the plot is too low for every slice it draws every second, third or so and says so under the " +
                 "band; the cursor " +
-                "reads the slices drawn, Save CSV writes them all.")}</h2>` +
+                "reads the slices drawn, Save CSV writes them all. Projection draws the stack Oblique, each slice a " +
+                "whole number of pixels from the next, or in Perspective, a box seen through a camera, which only " +
+                "the WebGL drawing can draw (Settings, 3D drawing): where the slices are drawn in 2D, Perspective " +
+                "is drawn oblique and the line under the plot says so. In Perspective the gimbal button above the " +
+                "plot turns the camera while it is on: drag to turn it, use the wheel to move it nearer or further, " +
+                "and double click, or press Reset view, to bring back its start; the browser keeps where it was " +
+                "left. The cursor reads the slices in the oblique view only.")}</h2>` +
             '<div class="form fra-decay-form">' +
             `<label for="${id("view")}">View</label><select id="${id("view")}">` +
             Object.entries(VIEW_NAMES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + "</select>" +
@@ -76,8 +87,20 @@ const FraDecay = (() => {
             num("slices", "Slices", 'min="2" max="401" step="1"') +
             num("ppo", "Points per octave", 'min="1" max="192" step="1"') +
             num("range-db", "Level range (dB)", 'min="10" max="200" step="10"') +
+            `<label for="${id("projection")}">Projection</label><select id="${id("projection")}" data-persist>` +
+            '<option value="oblique">Oblique</option><option value="perspective">Perspective</option></select>' +
             "</div>" +
             `<p id="${id("band")}" class="small msg-line"></p>` +
+            // Reset view and the gimbal button, as the 3D waterfall window's, each enabled in the perspective view as
+            // drawn (wf3dview.js)
+            `<div class="fra-decay-tools"><button type="button" id="${id("reset-view")}" disabled>Reset view</button>` +
+            `<span class="zoom-tools"><button type="button" id="${id("gimbal")}" aria-pressed="false" disabled ` +
+            'title="Turn the perspective view: while on, drag over the plot to turn it, the wheel to move nearer or ' +
+            'further, a double click to go back to the start" aria-label="Turn the perspective view">' +
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" ' +
+            'stroke="currentColor"/><ellipse cx="8" cy="8" rx="6.5" ry="2.6" fill="none" stroke="currentColor"/>' +
+            '<ellipse cx="8" cy="8" rx="2.6" ry="6.5" fill="none" stroke="currentColor"/>' +
+            '<circle cx="8" cy="8" r="1.2" fill="currentColor"/></svg></button></span></div>' +
             `<canvas id="${id("plot")}" class="fra-decay-plot" aria-label="Decay slices against frequency"></canvas>` +
             `<p id="${id("cursor")}" class="small value msg-line"></p>` +
             `<p id="${id("msg")}" class="small msg-line" role="status"></p>` +
@@ -88,10 +111,20 @@ const FraDecay = (() => {
         const $ = name => document.getElementById(id(name));
         const dialog = $("dialog");
 
+        // The plot and its drawing (wf3dview.js; framework_plan.md, Section 181.5): by WebGL or in 2D as Settings' 3D
+        // drawing chooses (display.js, wf), the WebGL area only while the pop-up is open (setActive); the perspective
+        // view as Projection chooses, its camera kept by the browser under scm-decay-camera.
+        const plot = new Plot($("plot"), 72, () => { view.repaint(); draw(); });
+        const view = Wf3dView.create(plot, {
+            setting: "wf", name: "Decay views", request: () => draw(),
+            perspective: () => $("projection").value === "perspective", cameraKey: "scm-decay-camera",
+            gimbal: $("gimbal"), reset: $("reset-view"), active: false,
+        });
+
         // the settings shown, one set per kind of view; the Room case to begin with
         let fourier = Object.assign({}, CASES.room.fourier), burstSet = Object.assign({}, CASES.room.burst);
         $("range-db").value = "60";
-        let revision = 0, reply = null, timer = 0, repaintDue = true;
+        let revision = 0, reply = null, timer = 0;
 
         const isBurst = () => $("view").value === "burst";
         function showFields() {
@@ -149,11 +182,22 @@ const FraDecay = (() => {
             e.title = e.textContent;
         }
 
+        // The message line: the last message said, and after it, while Projection asks for the perspective view where
+        // the 2D canvas draws, that it is drawn oblique; the whole text in its tooltip.
+        let msgText = "", msgError = false;
         function say(text, error) {
-            const e = $("msg");
-            e.textContent = text;
-            e.title = text;
-            e.className = "small msg-line" + (error ? " status-error" : "");
+            msgText = text;
+            msgError = !!error;
+            showMsg();
+        }
+        function showMsg() {
+            const note = view.perspectiveRefused() ? "Perspective needs the WebGL drawing, which this page does not " +
+                "have here (Settings, 3D drawing): drawn oblique." : "";
+            const e = $("msg"), text = [msgText, note].filter(Boolean).join(" ");
+            const cls = "small msg-line" + (msgError ? " status-error" : "");
+            if (e.textContent !== text) e.textContent = text;
+            if (e.title !== text) e.title = text;
+            if (e.className !== cls) e.className = cls;
         }
 
         function request() {
@@ -181,7 +225,7 @@ const FraDecay = (() => {
             if (!m || m.type !== "fra_decay") return false;
             if (m.revision !== revision) return true;  // an older request's answer
             reply = m;
-            repaintDue = true;
+            view.repaint();
             $("cursor").textContent = "";  // the last reading was of the slices before
             $("cursor").title = "";
             if (m.error) say(m.error, true);
@@ -196,16 +240,16 @@ const FraDecay = (() => {
         }
 
         // ---- the drawing -------------------------------------------------------------------------------------
-        const plot = new Plot($("plot"), 72, () => { repaintDue = true; draw(); });
-        const stack = Wf3d.stack();
-        let cols = null, lastGeom = null;
+        let cols = [], lastGeom = null;  // the columns of the last two counts asked for; the oblique view drawn last
 
         // For each pixel column of a slice, the points on the log grid whose frequencies fall in it (the largest drawn),
         // or where points are wider than a pixel the two around its centre and the weight between them: the shape
-        // Wf3d.columns gives for a linear grid.
+        // Wf3d.columns gives for a linear grid. For the oblique view's Mw columns, and in the perspective view drawn
+        // by WebGL the plot area's width; the last two counts asked for are kept.
         function logColumns(Mw, f, ax) {
             const key = `${Mw}|${f.length}|${f[0]}|${f[f.length - 1]}|${ax.fmin}|${ax.fmax}`;
-            if (cols && cols.key === key) return cols;
+            const kept = cols.find(c => c.key === key);
+            if (kept) return kept;
             const n = f.length, f0 = f[0], ppo = n > 1 ? 1 / Math.log2(f[1] / f0) : 1;
             const at = fr => Math.log2(fr / f0) * ppo;
             const lo = new Int32Array(Mw), hi = new Int32Array(Mw), w = new Float32Array(Mw);
@@ -218,11 +262,20 @@ const FraDecay = (() => {
                     lo[c] = Math.floor(u); hi[c] = -1; w[c] = u - Math.floor(u);
                 }
             }
-            cols = {lo, hi, w, ax, key};
-            return cols;
+            const made = {lo, hi, w, ax, key};
+            cols = [made, cols[0]].filter(Boolean);
+            return made;
         }
-        function slicesOf(r, idx) {
-            return idx.map(i => ({data: Float64Array.from(r.levels[i], v => (v === null ? NaN : v)), brk: false}));
+        // The slices drawn as the drawing takes them, the first (the peak) at the back: made again only when the reply
+        // or the thinning changes (key), so that WebGL's ring is filled again only then.
+        let drawnKey = "", drawnSlices = [];
+        function slicesOf(r, idx, key) {
+            if (key !== drawnKey) {
+                drawnSlices = idx.map(i => ({data: Float64Array.from(r.levels[i], v => (v === null ? NaN : v)),
+                                             brk: false}));
+                drawnKey = key;
+            }
+            return drawnSlices;
         }
         // The slices drawn (framework_plan.md, Section 122.8): all of them while each step between two slices'
         // baselines keeps MIN_STEP px of the height a slice leaves (Wf3d.geometry gives a step 1 device px at the least,
@@ -269,16 +322,26 @@ const FraDecay = (() => {
                 first = false;
             }
         }
+        // The perspective view's depth (wf3dview.js): the drawn slices' delays d, as delayLabels steps them, z from
+        // -0.5 at the back slice (the peak, delay 0) to 0.5 at the front one, the unit given with the first tick placed.
+        function depthOf(d, delayUnit) {
+            const n = d.length, last = d[n - 1] || 1, step = niceStep(last, 4), ticks = [];
+            for (let t = 0; t <= last * (1 + 1e-9); t += step) ticks.push({z: -0.5 + t / last, text: fmt(t, step)});
+            return {ticks, unit: delayUnit === "periods" ? "periods" : "ms"};
+        }
         function draw() {
-            const P = plot, c = P.ctx;
+            const P = plot;
             if (!P.visible) return;
             P.m.l = 64; P.m.r = 86;
             P.begin();
+            view.begin();
             if (!reply || reply.error || !reply.levels || !reply.levels.length || !reply.freq_hz.length) {
                 P.message(!reply ? "" : reply.error || "No slices");
                 P.frame("", "");
+                view.end();
                 showBand("");
                 lastGeom = null;
+                showMsg();
                 return;
             }
             const r = reply, f = r.freq_hz, all = r.levels.length;
@@ -292,23 +355,21 @@ const FraDecay = (() => {
             const C = logColumns(g.Mw, f, ax);
             const top = topOf(r), range = Math.max(10, Number($("range-db").value) || 60);
             const sc = {top, bottom: top - range, floor: null, off: 0, lin: false, rel: 0};
-            const L = look();
-            const key = [g.W, g.H, g.n, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, L.line, L.bg.join(","), s,
-                         r.revision].join("|");
-            if (repaintDue || key !== stack.key || !stack.pic) {
-                stack.repaint(slicesOf(r, idx), g, C, sc, L, key);
-                repaintDue = false;
-            }
-            Wf3d.drawFloor(c, P, g, ax);
-            const smooth = c.imageSmoothingEnabled;
-            c.imageSmoothingEnabled = false;
-            c.drawImage(stack.pic.cv, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
-            c.imageSmoothingEnabled = smooth;
-            // the labels fall in the margins and the plot area alike: actx draws into both (plan Section 153)
-            Wf3d.drawLabels(P.actx, P, g, ax, sc, "dB", 0);
-            delayLabels(P.actx, P, g, idx.map(i => r.delays[i]), r.delay_unit);
+            const gen = `${r.revision}|${s}`, slices = slicesOf(r, idx, gen), d = idx.map(i => r.delays[i]);
+            // by WebGL or in 2D (wf3dview.js): the floor, the slices and the labels, which fall in the margins and the
+            // plot area alike (plan Section 153), in the perspective view at their projected places
+            view.draw({g, C, sc, L: look(), slices, cap: slices.length, gen,
+                       labels: c => {
+                           Wf3d.drawLabels(c, P, g, ax, sc, "dB", 0);
+                           delayLabels(c, P, g, d, r.delay_unit);
+                       },
+                       columnsFor: M => logColumns(M, f, ax), boxH: HEIGHT, levelUnit: "dB",
+                       depth: () => depthOf(d, r.delay_unit)});
             P.frame("", "");
-            lastGeom = {g, ax, P, idx};
+            view.end();
+            // the cursor reads through the oblique view's geometry, so not in the perspective view
+            lastGeom = view.perspectiveDrawn() ? null : {g, ax, P, idx};
+            showMsg();
         }
 
         // ---- the cursor: the slice nearest the pointer's height, its level at the pointer's frequency ------------
@@ -367,12 +428,16 @@ const FraDecay = (() => {
         $("case").addEventListener("change", () => { applyCase($("case").value); request(); });
         for (const name of ["rise", "window", "range", "smoothing", "bandwidth", "periods", "slices", "ppo"])
             $(name).addEventListener("change", requestSoon);
-        $("range-db").addEventListener("change", () => { repaintDue = true; draw(); });
+        $("range-db").addEventListener("change", () => { view.repaint(); draw(); });
+        // a projection drawn anew: the cursor's last reading was of the other one
+        $("projection").addEventListener("change", () => { $("cursor").textContent = ""; view.repaint(); draw(); });
         $("close").addEventListener("click", () => dialog.close());
         document.addEventListener("keydown", e => {
             if (e.key !== "Escape" || e.defaultPrevented) return;
             if (dialog.open) dialog.close();
         });
+        // however it closes (Close, Escape, the title bar's close), the WebGL area goes with it
+        dialog.addEventListener("close", () => view.setActive(false));
 
         function open() {
             if (!dialog.open) {
@@ -382,7 +447,8 @@ const FraDecay = (() => {
                 const top = Math.min(p.top - r.height - 8, window.innerHeight - r.height - 8);
                 dialog.style.top = Math.round(Math.max(8, top)) + "px";
             }
-            repaintDue = true;
+            view.setActive(true);  // the drawing Settings' 3D drawing chooses, now that the plot is laid out
+            view.repaint();
             request();
         }
         if (button) button.addEventListener("click", open);

@@ -236,7 +236,8 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
                  "fra_import.js", "refine_ui.js", "auto_level_ui.js",
-                 "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "fra_decay.js", "colormaps.js",
+                 "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "sgramgl.js",
+                 "wf3dgl.js", "wf3dview.js", "fra_decay.js", "colormaps.js",
                  "nyquist_popup.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
