@@ -6,7 +6,8 @@
 # GIT_INDEX_FILE a private index filled by read-tree stay, so that git, where asked, answers in the export and the
 # shared index is never touched), then the zip of that name, not merely the newest of the shared build folder, which
 # may be another build's, unpacked in place of the old folder when no program runs from it, and the zip and the build
-# log kept beside it.
+# log kept beside it. The old folder is renamed aside before the new one takes its name and deleted last, so that no
+# failure leaves the runnable build missing (framework_plan.md, Section 38.13).
 # Usage: refresh_package_windows.ps1 -Repo <repository root> -Commit <hash>
 param([Parameter(Mandatory)] [string] $Repo, [Parameter(Mandatory)] [string] $Commit)
 $ErrorActionPreference = "Stop"
@@ -38,17 +39,29 @@ if ($p.ExitCode -ne 0) { throw "the package build failed (exit $($p.ExitCode)); 
 $name = "soundcardlab-$number-$short-windows-x64.zip"  # the version as scm_version.cmake writes it, + as -
 $zip = Get-Item (Join-Path $env:USERPROFILE "soundcard-package-build\windows\$name") -ErrorAction SilentlyContinue
 if (-not $zip) { throw "the build wrote no $name (another build in the same folder at once?); see $log" }
+Copy-Item $zip.FullName $dest       # the zip beside the builds, whether or not the swap below takes place
+Remove-Item -Recurse -Force $export  # no longer needed, also when the swap below has to wait
 $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like (Join-Path $dest "soundcardlab\*") }
-if ($running) { throw "a program runs from $dest\soundcardlab: the new zip stays at $($zip.FullName)" }
+if ($running) { throw "a program runs from $dest\soundcardlab: the new zip stays at $(Join-Path $dest $zip.Name)" }
 $target = Join-Path $dest "soundcardlab"
 $unpack = Join-Path $dest "soundcardlab-unpack-$short"
 if (Test-Path $unpack) { Remove-Item -Recurse -Force $unpack }
 Expand-Archive -Path $zip.FullName -DestinationPath $unpack  # the zip's top folder is soundcardlab-<version>-windows-x64
 $inner = Get-ChildItem $unpack -Directory | Select-Object -First 1
-if (Test-Path $target) { Remove-Item -Recurse -Force $target }
-Move-Item $inner.FullName $target
+# The swap (framework_plan.md, Section 38.13). Remove-Item on a folder that another process holds open, such as an
+# Explorer window or a shell whose current folder it is, deletes the files and then fails on the folder itself, which
+# left the runnable build missing once. So the old folder is first renamed aside, which fails whole and leaves it as it
+# was while anything holds it; the new one then takes its name; the old one is deleted last, where a failure only
+# leaves it beside the new one. refresh_swap_check.ps1 runs these lines, from here to the end of the swap.
+$aside = Join-Path $dest "soundcardlab-old-$short"
+if (Test-Path $aside) { Remove-Item -Recurse -Force $aside }
+if (Test-Path $target) {
+    try { Rename-Item -LiteralPath $target -NewName (Split-Path $aside -Leaf) -ErrorAction Stop }
+    catch { throw "$target is held open by another process and was left as it was; the new build is at $($inner.FullName)" }
+}
+Move-Item -LiteralPath $inner.FullName -Destination $target
 Remove-Item -Recurse -Force $unpack
-Copy-Item $zip.FullName $dest
-Remove-Item -Recurse -Force $export
+try { Remove-Item -Recurse -Force $aside -ErrorAction Stop } catch { "the old build stays at ${aside}: $($_.Exception.Message)" }
+# the end of the swap
 "warnings: " + (Select-String -Path $log -Pattern "warning C|warning:" | Measure-Object).Count
 "version: " + (Get-Content (Join-Path $target "VERSION"))
