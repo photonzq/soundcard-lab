@@ -5104,8 +5104,14 @@ static void check_external_after_align() {
     ext.sweep_s = 5.0;  // the timeout
     ext.tail_s = 0.05;
     ext.trigger_level = 0.1;
+    // A start clears the end text of the run before (fra_impulse_review.md, 9): Align delay's is gone while the
+    // external run waits for its trigger, which comes only after this.
+    const std::string aligned_text = run.message != nullptr ? run.message : "";
     why = fra_start_external(run, ext, loop.in.v);
     check("external trigger: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check(("  the run before's end text (\"" + aligned_text + "\") cleared at the start (1 = empty while waiting)")
+              .c_str(),
+          !aligned_text.empty() && run.message != nullptr && run.message[0] == '\0' ? 1.0 : 0.0, 1.0, 0.0);
     const uint64_t ext_id = run.id;
     // The input: silence written for a while, so that the run's first look at the ring comes before the pulse, then a
     // pulse of 0.5 on input 1 and the tail after it.
@@ -5142,8 +5148,12 @@ static void check_external_after_align() {
     ext.reference = 1;
     ext.excite_below_oct = 1.0;
     ext.excite_above_oct = 1.0;
+    const std::string first_text = run.message != nullptr ? run.message : "";
     why = fra_start_external(run, ext, loop.in.v);
     check("external trigger, two inputs: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check(("  the run before's end text (\"" + first_text + "\") cleared at the start (1 = empty while waiting)")
+              .c_str(),
+          !first_text.empty() && run.message != nullptr && run.message[0] == '\0' ? 1.0 : 0.0, 1.0, 0.0);
     for (int p = 0; p < 140; ++p) {
         std::fill(packet.begin(), packet.end(), 0.0f);
         if (p == 100) {

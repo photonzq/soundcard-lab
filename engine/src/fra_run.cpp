@@ -2086,10 +2086,14 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
 }
 
 // What a run leaves for the next on the same FraRun, which the command loop keeps: its impulse and noise, its frame
-// range, its table, a window asked for, and whether it was an alignment, which publishes nothing. Every start clears
-// them; the excitation is cleared by the starts that make none, since fra_start fills it before this point. An
-// external trigger right after Align delay kept align_only and published no impulse (fra_impulse_review.md, 3).
+// range, its table, a window asked for, whether it was an alignment, which publishes nothing, and its end text. Every
+// start clears them; the excitation is cleared by the starts that make none, since fra_start fills it before this
+// point. An external trigger right after Align delay kept align_only and published no impulse (fra_impulse_review.md,
+// 3); a run kept the end text of the run before until its own end, which the engine's console printed on each of its
+// states (fra_impulse_review.md, 9). The command thread clears the text before it starts the worker, the only other
+// thread that writes it.
 static void clear_run_outputs(FraRun& run) {
+    run.message = "";
     run.impulse.clear();
     run.noise.clear();
     run.unity.clear();

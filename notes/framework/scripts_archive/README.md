@@ -4220,6 +4220,8 @@ script, the numbers computed for the chapters, and their commits.
 | `clean_rebuild/record_section38_13.py` | Section 38.13 (`section38_13.md`, the clean rebuild and the comparison) inserted before "## 39." and this section of the index, committed on main through a temporary index with this folder's scripts. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
 | `clean_rebuild/section38_13.md` | The text of Section 38.13, as `record_section38_13.py` puts it into the plan. | Historical |
 | `fra_run_message/review_section_9.py` | fra_impulse_review.md Section 9: the console repeats the last run's end message (run.message not cleared at a start), the cause, what it does not touch and the cases F1 and F2; this row. Argument: the repository's root. | Historical |
+| `fra_run_message/dsp_checks_windows.ps1` | Builds the engine's dsp_checks from the working tree with MSVC in a build folder of its own and runs it (fra_impulse_review.md Section 9). Arguments: the repository's root, the build folder. | Tool |
+| `fra_run_message/review_section_9_fixed.py` | fra_impulse_review.md Section 9: the fix F2 as built and its check; these rows. Argument: the repository's root. | Historical |
 
 ## The Time response computed four times as finely (`time_interp/`, plan Section 180)
 

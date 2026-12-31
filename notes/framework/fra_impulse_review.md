@@ -641,3 +641,12 @@ The cases:
 
 F2 is proposed, as the fix at the source, with a check in `dsp_checks` that a second run on the same `FraRun` has an
 empty message until its own end. F1 could follow it if the console should also name the phases.
+
+**Fixed, as the user chose (F2).** `clear_run_outputs` sets `run.message` to the empty text first, so that every start
+clears the end text of the run before. `dsp_checks` checks it on the run of finding 3, which starts an external run
+right after Align delay and a second external run after the first, all on one `FraRun`: right after each start, while
+the run waits for its trigger, the message is empty, where it held "Delay aligned." and "Measurement complete." before
+the start. `dsp_checks`, built with MSVC from the working tree in a build folder of its own
+(`fra_run_message/dsp_checks_windows.ps1` in the scripts archive), passed all its 1211 checks, the build without a
+warning. Not tried with the engine running a measurement; the console's line is the same code with the message
+cleared.
