@@ -422,7 +422,10 @@ applies the gate. The first measurement's gate runs from 5 ms before the peak to
 and Phase relative to peak ticked, and later measurements keep the last gate relative to their own peak. The line
 reads "Gate X ms, resolution 1/T about Y Hz": a gate of length $T$ resolves the response no finer than $1/T$
 ([@sec:fr-gate-norm]). Where the gate alone moves the response of a path that only delays the signal by more than
-0.1 dB or 1°, the Magnitude and Phase plots shade the frequencies grey.
+0.1 dB or 1°, the Magnitude and Phase plots shade the frequencies grey, for the measurement picked last when an impulse
+method measured it. No grey is drawn in two cases: for the External trigger with one input, whose recording is itself
+the impulse, so that no reference is divided to give that path's response; and for a gate that leaves out the peak, as
+one around an echo alone does, since the program places that path at the peak.
 
 ![The Impulse gate panel for [@fig:fra-impulse]: the gate's edges relative to the time zero, 4.458 and 59.458 ms, the
 taper of 1 ms, Phase relative to peak ticked, and its line, a gate of 55 ms that resolves about
