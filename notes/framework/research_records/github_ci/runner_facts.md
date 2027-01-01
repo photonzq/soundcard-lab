@@ -1,4 +1,4 @@
-# GitHub's hosted runners for a public repository: the facts behind plan Section 184
+# GitHub's hosted runners, public and private: the facts behind plan Section 184
 
 Read on 1 January 2027 from GitHub's documentation (docs.github.com, whose texts are under CC BY 4.0), the runner
 images' published lists of their software (github.com/actions/runner-images, MIT), the repositories of the actions
@@ -130,3 +130,45 @@ Visual C++ runtime) and the sentence on the cost for public repositories.
 - Whether a public repository's artifacts count against the account's storage.
 - The audio service's state and audio endpoints on a running `windows-2025`, and sound support in the AWS kernel that
   the Ubuntu list also names.
+
+## Running the workflows (read on 1 January 2027, for plan 184.8)
+
+- "Manually running a workflow",
+  https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow:
+  the workflow must use `workflow_dispatch` and "must be in the default branch"; "Write access to the repository is
+  required to perform these steps." Steps: Actions; the workflow in the left sidebar; Run workflow, above the list of
+  runs; the branch; the inputs; Run workflow. The CLI: `gh workflow run WORKFLOW -f name=value`, `gh run watch`.
+- "Using secrets in GitHub Actions", "Creating secrets for a repository",
+  https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets: Settings; Secrets
+  and variables, then Actions; the tab Secrets; New repository secret; the name and the value; Add secret. Secrets
+  larger than 48 KB need the workaround the page describes. The CLI: `gh secret set NAME`.
+- "Downloading workflow artifacts",
+  https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts: Actions; the workflow;
+  the run; the artifact in the section Artifacts; read access suffices; logs and artifacts are kept 90 days by
+  default. The CLI: `gh run download RUN_ID [-n NAME]`.
+- "Managing GitHub Actions settings for a repository" (the page above): Settings, Actions, General, with the sections
+  "Actions permissions" and "Workflow permissions"; "By default, when you create a new repository in your personal
+  account, `GITHUB_TOKEN` only has read access for the `contents` and `packages` scopes"; anyone with write access can
+  change the token's permissions by editing the `permissions` key in the workflow file.
+- "Managing releases in a repository",
+  https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository: Releases;
+  the pencil icon beside a release to edit it; Publish release to publicize it, Save draft to keep it a draft.
+
+## A private repository on GitHub Free (read on 1 January 2027, for plan 184.8)
+
+- "GitHub Actions billing", https://docs.github.com/en/billing/concepts/product-billing/github-actions: GitHub Free
+  includes 12 USD of compute a month, "expressed as a monetary amount, not a fixed number of minutes", 500 MB of
+  artifact storage shared with GitHub Packages, and 10 GB of cache per repository; "The included amount resets at the
+  start of each billing cycle"; "Usage is charged to the repository owner, not the person who triggered the workflow
+  runs"; "If your account does not have a valid payment method on file, usage is blocked once you consume the
+  included compute usage"; with one, further use is billed and may be limited by budgets; emails at 90 % and 100 %.
+  The standard runners are free in public repositories.
+- "Actions runner pricing", https://docs.github.com/en/billing/reference/actions-runner-pricing: per minute, Linux
+  1-core x64 0.002 USD, Linux 2-core x64 0.006, Linux 2-core arm64 0.005, Windows 2-core x64 0.010, Windows 2-core
+  arm64 0.010, macOS 0.062; "GitHub rounds the minutes and partial minutes each job uses up to the nearest whole
+  minute"; larger runners are for organizations on the Team or Enterprise Cloud plans only. Storage beyond the
+  allowance: 0.25 USD a GB-month for artifacts and Packages, 0.07 for caches.
+- "GitHub-hosted runners reference" (the runners' page above): in private repositories the standard labels get
+  2 processors, 8 GB of memory and a 14 GB SSD, `ubuntu-24.04-arm` and `windows-11-arm` included; `ubuntu-slim` gets 1
+  processor and 5 GB. They draw from the account's included compute, then are charged at the rates above.
+- No change of these rates with a date in 2026 or 2027 is stated on the three pages.

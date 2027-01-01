@@ -4309,6 +4309,9 @@ script, the numbers computed for the chapters, and their commits.
 | `github_ci/section184_7.md` | The text of plan 184.7, as `record_184_7.py` puts it into the plan. | Historical |
 | `github_ci/record_184_7.py` | 184.7 put at the end of Section 184, `BUILDING.md`'s first note for a build server pointed at the workflows, and these rows, committed on main through a temporary index with the two workflows and this draft's scripts; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
 | `github_ci/fix_184_7_keystore.py` | Plan 184.7's step 2 corrected: the keystore lies in the home folder the Android builds ran with on the Linux test computer, its fingerprint that of the APK of build 2045; committed with this row. Arguments: the repository's root, `--check` or `--commit` and the message file. | Historical |
+| `github_ci/fig_ci_private_runs.py` | The runs of the packages' workflow that GitHub Free's monthly compute pays for on a private repository (Eq. 586), against the Windows job's minutes, for three estimates of the Linux and Android jobs' minutes; GitHub's rates as read on 1 January 2027. | Figure 547, `framework_ci_private_runs` (PDF in `research_records/github_ci/local/`, git-ignored) |
+| `github_ci/section184_8.md` | The text of plan 184.8, as `record_184_8.py` puts it into the plan. | Historical |
+| `github_ci/record_184_8.py` | 184.8 put at the end of Section 184 and these rows, committed on main through a temporary index with this subsection's scripts, the research record `runner_facts.md` and the PNG of Figure 547; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
 
 ## Reopening after an unplugged interface comes back (`device_reopen/`; plan Section 61.5)
 
