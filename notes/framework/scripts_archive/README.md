@@ -4305,3 +4305,11 @@ script, the numbers computed for the chapters, and their commits.
 | `github_ci/fig_ci_designs.py` | One flow diagram per way of Section 184, with `flow_style.py` and its layout check: every push built and checked on Windows and Linux, the packages on each tag with a release, the Android APK, an ARM Linux job, and the live checks on a self-hosted runner. Arguments: figure names, all without. | Figures 542 to 546, `framework_ci_*` (PDFs in `research_records/github_ci/local/`, git-ignored) |
 | `github_ci/section184.md` | The text of plan Section 184, as `record_section184.py` puts it into the plan. | Historical |
 | `github_ci/record_section184.py` | Section 184 appended to the plan, this section of the index and the PDF folder in `.gitignore`, committed on main through a temporary index with this folder's scripts and the five PNGs; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
+
+## Reopening after an unplugged interface comes back (`device_reopen/`; plan Section 61.5)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `device_reopen/section61_5.md` | The text of plan Section 61.5: code 60 reopens the input only, the output stays lost until code 64; the gateway asks code 43 every second whatever the output's state and never turns its tones off on an output loss; cases A to E for one step, two small fixes. | Historical |
+| `device_reopen/notes_section61_5.py` | Inserts `section61_5.md` at the end of plan Section 61. Idempotent. Argument: the repository root. | Historical |
+| `device_reopen/commit_section61_5.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
