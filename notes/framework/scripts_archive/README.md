@@ -3676,6 +3676,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `civetweb_minimal/section168_results.py` | Plan Section 168.6 rewritten with the results of the builds and scans of 0ce5a954, in the plan and in `section168.md` alike. Argument: the plan's path. | Historical |
 | `civetweb_minimal/readme_civetweb_results.py` | These rows. Argument: this index's path. | Historical |
 | `civetweb_minimal/commit_civetweb_results.py` | Commits 168.6, `section168.md`, these scripts and rows as `commit_civetweb_minimal.py` commits, from the files as Python reads them. Arguments: the repository root, the message's file, the repository's name and e-mail. | Historical |
+| `civetweb_minimal/civetweb_nocaching_guards.py` | One-off: for every line of CivetWeb's `civetweb.c` that tests `NO_CACHING`, the preprocessor conditions around it, to see which of `NO_CACHING`'s effects remain once `NO_FILES` and `NO_FILESYSTEMS` are defined (plan Section 168). Written then and left uncommitted in `instances/`; archived here by `repo_tidy/commit_loose_ends.py`. Argument: the path of `civetweb.c`. | Printed |
 
 ## How much of the programs HDF5 takes (`hdf5_footprint/`)
 
@@ -4259,3 +4260,9 @@ script, the numbers computed for the chapters, and their commits.
 | `decay_gl/edit_wf3dview_notes.py` | The notes brought in step with the module: interfaces.md, Sections 9.14, 13.10 and 35.4 and the zoom window's list of checks; the manual's Chapter 9 and its source map; the frontend README's line on the waterfall page check. Each replacement exact text with its count. Argument: the repository's root. | Historical |
 | `decay_gl/section181_6.md` | The text of plan Section 181.6, the shared 3D view as built, as `record_181_subsection.py` puts it into the plan. | Historical |
 | `decay_gl/rows181_6.md` | The index rows that `record_181_subsection.py` adds with Section 181.6. | Historical |
+
+## Loose ends committed at the user's word (`repo_tidy/`)
+
+| Script | What it does | Output |
+|---|---|---|
+| `repo_tidy/commit_loose_ends.py` | The loose ends of the shared checkout committed through a temporary index: Section 168's one-off `civetweb_nocaching_guards.py` archived in `civetweb_minimal/` with its row, and `.gitignore`'s line for `research_records/help_texts/local/`. Arguments: the repository's root, `--check` or `--commit` and the message file. | Historical |
