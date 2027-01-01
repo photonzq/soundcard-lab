@@ -4467,6 +4467,61 @@ shows a small curve. The result made one property of the equaliser visible: its 
 frequencies of its fit, so between them, near a corner of a curve given at few points, the residual is larger. For
 REW's example file at 48 kHz it reaches 0.18 dB against a largest error of 0.071 dB.
 
+### 29.9 New already empties the calibration in force, but the next start loads the old file again, and nothing on the page says that it clears
+
+The user found no way on the Calibration page to go back to no calibration: once a wrong or invalid calibration is
+loaded, it seems to stay until another is loaded. Reading the code, the page can already empty the calibration in force,
+but only until the gateway starts again, and under a name that does not say so. This subsection records what the code
+does and the ways to give a clear way back; none is chosen.
+
+**What the code does now.**
+
+- New (the `file` operation `new`, `do_file` in `gateway/src/calibration.cpp`) replaces the calibration in force with an
+  empty one, as `make_new_file` makes it: no factors, no sound-pressure offsets, no curves, the compensation off, the
+  equalisers dropped (`g_eq.clear()`), and the input filters loaded again without them (`reload_all_filters`). Until the
+  gateway stops, every page then shows full scale only, as at a first start with no calibration (`units.js` offers volts
+  only where a factor exists). New asks first only while work that no file holds would be lost (CAL-24), so right after
+  a Load it asks nothing.
+- New does not touch `calibration/current.txt`, which only Save and Load write (calibration_file_format.md, Section
+  4.1). At the next start `load_current_file` reads the name in it and puts the wrong calibration back in force, without
+  a message.
+- For the same reason the Files page goes on marking the old file "in force" (`in_force`, read from `current.txt`) while
+  the empty calibration is in force.
+- Nothing on the page says that New clears. The button reads New, the file panel's information says that New "starts an
+  empty one", and the Files page's question before deleting the file in force says that the calibration "stays in force,
+  marked not saved, until another is loaded", which is the user's impression in the program's own words.
+- Deleting the file in force leaves its calibration in force in memory, marked not saved, and leaves `current.txt`
+  naming a file that no longer exists, so the next start begins empty. A wrong calibration can thus be removed for good
+  only by deleting its file, which also throws the file away.
+- A preset's `paths.calibration` names a file to load (preset_file_format.md, Table 3). An empty name is refused as an
+  invalid name, so a preset cannot bring the program back to no calibration either.
+- The remote interface passes the same `calibration` messages to the gateway (`remote.cpp`), so it has the same New and
+  the same gap.
+
+**Ways to give a clear way back to no calibration**, each with what follows; none is chosen.
+
+- **A. New also clears `current.txt`.** New removes `current.txt`, so the empty calibration is also what the next start
+  loads, and the Files page marks no file in force. It is one change in the gateway; the button keeps its name, and the
+  file panel's information and the Files page's question say that New puts an empty calibration in force, also after a
+  restart. What can happen: a user who presses New to begin a new calibration and quits without saving starts the next
+  time with no calibration instead of the last saved one. That file is still on the disk, and Load puts it back.
+- **B. A separate button, No calibration, beside Load and Delete.** It sends a new operation, `clear`, which does what
+  New does and also removes `current.txt`; New stays as it is, for starting a calibration that is to be saved. It asks
+  first while unsaved work would be lost, as New does. The file panel gains one button, in the row of Load and Delete,
+  and the information text says what it does. The remote interface gets the operation with it, and a preset could ask
+  for it with an empty `calibration` (`""`), which then means no calibration instead of a refusal.
+- **C. An entry "(no calibration)" at the top of the list of saved calibrations, which Load puts in force.** Load with
+  that entry empties the calibration and removes `current.txt`. No button is added, and the list's first entry shows the
+  state itself. Delete must then be disabled while that entry is chosen, and the entry is not a file, so the Files page
+  does not list it. A preset could name it with an empty `calibration`, as in B.
+- **D. Only the words change.** The file panel's information and the Files page's question say that New empties the
+  calibration in force until the next start, and that a restart loads the file `current.txt` names. This is the least
+  change, and the wrong file still comes back at every start until another file is loaded or it is deleted.
+
+**Whichever way is chosen**, the Files page's question before deleting the file in force names that way back instead of
+"until another is loaded", and calibration_file_format.md, Section 4.1, and the `file` row of interfaces.md, Section
+22.4, describe what `current.txt` holds after it.
+
 ## 30. Playing the processed input on an output
 
 The engine cannot yet play what it records. Every source of the generator (Table 25) is a function of the output

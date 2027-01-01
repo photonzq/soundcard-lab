@@ -4324,3 +4324,11 @@ script, the numbers computed for the chapters, and their commits.
 | `device_reopen/section61_6.md` | The text of plan Section 61.6, as built and checked. | Historical |
 | `device_reopen/notes_section61_6.py` | Inserts `section61_6.md` at the end of plan Section 61. Idempotent. Argument: the repository root. | Historical |
 | `device_reopen/commit_section61_6.py` | The commit: the nine shared files and the plan rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |
+
+## A way back to no calibration (`calibration_clear/`; plan Section 29.9)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `calibration_clear/section29_9.md` | The text of plan Section 29.9: New empties the calibration in force but leaves `current.txt`, so the next start loads the old file again and the Files page marks it in force; nothing on the page says that New clears; cases A to D for a clear way back. | Historical |
+| `calibration_clear/notes_section29_9.py` | Inserts `section29_9.md` at the end of plan Section 29. Idempotent. Argument: the repository root. | Historical |
+| `calibration_clear/commit_section29_9.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
