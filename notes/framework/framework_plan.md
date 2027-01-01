@@ -51997,6 +51997,20 @@ The benchmarks need choices that are the user's, and none is made here.
 - **Naming the benchmarks.** This section describes them by design, as the project's notes do for commercial
   instruments; naming them is the user's decision.
 
+### 183.6 The input noise measured in volts at the highest gain
+
+Since this section was written, the user took spectra of the E2x2's three inputs at their highest gain, each with a
+5 mVpp tone swept by hand and with its input shorted (`notes/lockin_performance.md`, Section 4). They give the first
+benchmark of Table 419 in volts at the most sensitive setting: near 1 kHz the shorted inputs' noise referred to the
+connector is 1.79 nV/√Hz on the microphone input, 12.3 nV/√Hz on input 2's INST mode and 32.8 nV/√Hz on the line
+input, the microphone input's flat to 20 kHz. The volts per full-scale unit come from the generator's 5 mVpp setting,
+whose accuracy and load setting were not checked; the calibration stored with the spectra puts the microphone input
+1.70 dB higher, at 2.18 nV/√Hz. At that gain all three inputs are 3 dB down at 19 to 23 kHz, which the gain-accuracy
+benchmark will meet above 10 kHz. The same note adds the INST mode at a low gain: alone it is like the other inputs,
+$-156.7$ dBFS/√Hz near 1 kHz, but through the loop it picks up the odd harmonics of the 60 Hz mains, 10 to 23 dB above
+its floor, with the cable into its unbalanced input. The largest clean input per gain, and the noise at the lower gains
+in volts, remain to be measured.
+
 ## 184. GitHub's hosted runners can build and check the program with the scripts as they stand; workflow files, a few pinned tools and the user's choices are missing
 
 The user asked how far the program is from using GitHub's CI, given that its builds are already automated. Section
