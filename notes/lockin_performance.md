@@ -16,13 +16,14 @@ reuses.
 | Noise of the inputs alone near 1 kHz (input 1 at minimum gain, input 2 at a low gain) | $-156.8$ and $-156.3$ dBFS/√Hz | 2 |
 | Signal-to-noise ratio from 20 Hz to 20 kHz at a $-4$ dBFS tone, the inputs alone | 110.5 and 109.4 dB | 2 |
 | The same through the interface's own loop, line output to input 1 | 100.1 dB | 2 |
-| Range from full scale to the noise in the lock-in's band at 1 kHz, $\tau = 0.1$, 1 and 10 s, the inputs alone | 158, 168 and 178 dB | 3 |
-| The same through the loop | 144, 154 and 164 dB | 3 |
+| Range below the test level to the noise in the lock-in's band at 1 kHz, $\tau = 0.1$, 1 and 10 s, the inputs alone | 154, 164 and 174 dB | 3 |
+| The same through the loop | 140, 150 and 160 dB | 3 |
 | Level: repeatability over seconds (Allan deviation at 1.3 s), line and microphone input | 1.09 and 1.26 ppm | 4 |
 | Level: drift over 11.6 h, and its temperature coefficient | about 1000 ppm; $+265$ and $+180$ ppm/K | 4 |
 | Phase at 1 kHz: Allan deviation over 0.8 s, microphone input | 74 nrad, 12 ps of delay | 5 |
 | Phase: drift over 11.6 h, and its temperature coefficient | 26 and 16 µrad; $-10.7$ and $-6.2$ µrad/K | 5 |
 | Output-to-input alignment in the Linux records of 2.15 h and 29 min | held to 0.16 and 0.11 ns, no slip | 5 |
+| Crosstalk from the playing output into a shorted input, an upper bound: at the tone's frequency on inputs 1 and 2, at its second harmonic on input 1 | at most 0.10, 0.09 and 0.19 ppm of the test level (140.0, 140.7 and 134.5 dB below it) | 2 |
 
 ## 1. What sets the range of a lock-in that runs after the converter
 
@@ -39,9 +40,12 @@ with $X$ the in-phase output in FS rms and $S$ the one-sided density in FS²/Hz.
 and filters before its converter and trades its sensitivity against its dynamic reserve by switching them. The sound
 card has one fixed analog path ahead of a 24-bit converter, and the program demodulates the converter's samples; the
 lock-in reads them without the input filter of `framework/framework_plan.md`, Section 27, which would scale the signal
-and the noise at the reference alike (Section 27.6). Two quantities of the converter therefore set the range:
+and the noise at the reference alike (Section 27.6). Two quantities of that path therefore set the range:
 
-- the **largest signal**, the converter's full scale, a sine of 0 dBFS, which no setting of the program can raise;
+- the **largest clean signal**, which no setting of the program can raise. The converter's full scale, a sine of
+  0 dBFS, bounds it, but the analog path can clip or raise its harmonics before the converter reaches full scale, at
+  some gain settings well before. This note therefore gives every range below the level at which it measured, the
+  **test level** of about $-4$ dBFS (Section 2), rather than below full scale;
 - the **noise density** $S$ of the analog path and the converter near the reference, which Eq. (1) integrates over $B$.
 
 The 24 bits do not limit it: a converter step of $q = 2^{-23}$ of full scale spreads its rounding noise, $q^2/12$, over
@@ -65,13 +69,15 @@ averaging over 115 to 662 segments (Figures 1 to 4):
    single-ended, into input 1's XLR connector, with the input's gain at its minimum; the output's level was raised until
    the 1 kHz tone read $-4.05$ dBFS. This is the loop a frequency-response measurement with the interface's own output
    uses: the noise is that of the output and the input together.
-2. **Input 1 shorted,** at the same minimum gain: the input's own noise. Against the $-4.05$ dBFS of the first spectrum
-   it gives the lower bound of the signal-to-noise ratio that an external, quieter or filtered excitation could reach.
+2. **Input 1 shorted,** at the same minimum gain, with the interface's output still playing its tone: the input's own
+   noise, with whatever reaches it from the output. Against the $-4.05$ dBFS of the first spectrum it gives the lower
+   bound of the signal-to-noise ratio that an external, quieter or filtered excitation could reach.
 3. **Input 2, the line input, from an external generator** at 5 Vpp, single-ended, with the gain at a low position, not
    its minimum, to reach $-3.78$ dBFS (the line input could not be driven that high from the interface's output). Only
    the tone's level is taken from it: the generator brings its own noise, its hum at 60 Hz and lines of its own
    (Figure 3), so a loop's range does not apply here.
-4. **Input 2 shorted,** at the same gain: the input's own noise.
+4. **Input 2 shorted,** at the same gain, with the interface's output still playing its tone: the input's own noise,
+   with whatever reaches it from the output.
 
 ![Figure 1](figures/lockin_dr_input1_loop.png)
 
@@ -107,15 +113,15 @@ the sum over the band's bins and the mean over the bins within 15 % of the frequ
 and its harmonics' main lobes are left out, 8 bins each side of their centres (HFT144D's lobe reaches its first zero at
 7 bins), and replaced in the sum by the mean of the band's other bins. For the shorted input near 1 kHz, for instance,
 the bins read about $-145.6$ dBFS on average, so that
-$D = -145.6 - 10\log_{10}(4.5386 \times 2.9297) = -145.6 - 11.2 = -156.8$ dBFS/√Hz. The dynamic range to full scale
-in a band is $-N_B$, and the signal-to-noise ratio at the tone's level $L_t$ is $L_t - N_B$.
+$D = -145.6 - 10\log_{10}(4.5386 \times 2.9297) = -145.6 - 11.2 = -156.8$ dBFS/√Hz. The range in a band is the test
+level $L_t$ less the band's noise, $L_t - N_B$: the ratio of the tone as measured to the noise.
 `scripts_archive/lockin_dynamic_range.py` does this for every band and prints Tables 2 to 4; the spectra themselves
 are kept outside the repository.
 
-*Table 2. The noise in each band (dBFS) and the signal-to-noise ratio it leaves at the tone's level, $-4.05$ dBFS for
-input 1 and $-3.78$ dBFS for input 2 (dB). The range to full scale is the noise's value without its sign.*
+*Table 2. The noise in each band (dBFS) and the range it leaves below the test level, $-4.05$ dBFS for input 1 and
+$-3.78$ dBFS for input 2 (dB).*
 
-| Band | Input 1 looped: noise | SNR | Input 1 shorted: noise | SNR | Input 2 shorted: noise | SNR |
+| Band | Input 1 looped: noise | Range | Input 1 shorted: noise | Range | Input 2 shorted: noise | Range |
 |---|---|---|---|---|---|---|
 | 20 Hz to 200 Hz | $-111.7$ | 107.6 | $-128.1$ | 124.1 | $-129.0$ | 125.2 |
 | 200 Hz to 2 kHz | $-110.8$ | 106.8 | $-124.1$ | 120.0 | $-123.5$ | 119.8 |
@@ -148,6 +154,27 @@ What the tables say:
 - **The loop's distortion** at $-4.05$ dBFS is $-74.5$ dBc at the second harmonic, $-99.0$ dBc at the third, $-115.4$
   at the fourth and $-100.5$ at the fifth (the script's output). Section 3 uses it.
 
+**Crosstalk from the output, as an upper bound.** The interface's output kept playing its tone while each input was
+shorted, so whatever reaches an input from the output, inside the interface or along its cables, is inside Figures 2
+and 4 and Tables 2 and 3. At the output tone's frequency the shorted input 1 shows a faint line: the bins over the
+window's flat top rise up to 1.6 dB above the floor beside them, and at the second harmonic up to 7.7 dB. Input 2 rises
+0.6 dB at the tone's frequency and 0.1 dB, nothing distinct, at the second harmonic. The note does not subtract the
+floor from these lines to estimate them. It takes the highest bin within 2 bins of each line's place as an upper bound
+on the crosstalk there, with the bin's noise counted as crosstalk: a line within 1.5 bins of that place has a bin
+within half a bin of it, where the flat top reads the line's level within 0.01 dB, and no bin reads a line higher than
+that. The bounds are
+
+- on input 1, at most $-144.1$ dBFS at the tone's frequency, 140.0 dB below the test level, and at most $-138.6$ dBFS
+  at its second harmonic, 134.5 dB below it. As amplitudes, $10^{-140.0/20} = 1.0 \times 10^{-7}$ and
+  $10^{-134.5/20} = 1.9 \times 10^{-7}$ of the test level, 0.10 and 0.19 ppm;
+- on input 2, at most $-144.5$ dBFS at the tone's frequency, 140.7 dB below the test level, 0.09 ppm of it.
+
+Against the noise of Table 2 the crosstalk is negligible: even the largest bound, $-138.6$ dBFS, lies
+$-114.5 - (-138.6) = 24.1$ dB below the shorted input 1's noise from 20 Hz to 20 kHz. Against the level's stability
+of Section 4, 1.1 ppm over seconds, the bounds of 0.09 to 0.19 ppm are six to twelve times smaller. The crosstalk is
+not below the lock-in's own noise at the reference in the narrow bandwidths of Section 3, and Section 3 says what that
+means.
+
 The lock-in records of Sections 4 and 5 give an independent reading of the same noise. There, the phase's scatter at
 0.1 s bounds the noise added to the signal: at most $1.50 \times 10^{-8}$ FS in $X$ or $Y$ on the line input, in the
 engine's noise bandwidth of 0.757 Hz (`framework/gain_stability.md`, Section 4). By Eq. (1) that is a density of
@@ -161,31 +188,40 @@ $N = D + 10\log_{10} B$, with $B$ the noise bandwidth of four low-pass sections,
 (`framework/framework_plan.md`, Eq. 27), or 0.757 Hz as the engine records it for $\tau = 0.1$ s with the bank's two
 means. For the shorted input 1, $N = -156.8 + 10\log_{10} 0.757 = -156.8 - 1.2 = -158.1$ dBFS at $\tau = 0.1$ s.
 
-*Table 4. At 1 kHz, the range from full scale to the noise in the lock-in's noise bandwidth $B$ (dB), and the
-signal-to-noise ratio at the tone's level of Section 2 (dB, in parentheses).*
+*Table 4. At 1 kHz, the range below the test level of Section 2 to the noise in the lock-in's noise bandwidth $B$
+(dB).*
 
 | Four sections, $\tau$ | $B$ | Input 1 looped | Input 1 shorted | Input 2 shorted |
 |---|---|---|---|---|
-| 0.1 s | 0.757 Hz | 144.3 (140.2) | 158.1 (154.0) | 157.5 (153.8) |
-| 1 s | 0.0781 Hz | 154.1 (150.1) | 167.9 (163.9) | 167.4 (163.6) |
-| 10 s | 0.00781 Hz | 164.1 (160.1) | 177.9 (173.9) | 177.4 (173.6) |
+| 0.1 s | 0.757 Hz | 140.2 | 154.0 | 153.8 |
+| 1 s | 0.0781 Hz | 150.1 | 163.9 | 163.6 |
+| 10 s | 0.00781 Hz | 160.1 | 173.9 | 173.6 |
 
-**The resolution of one reading.** A signal-to-noise ratio $\mathrm{SNR}$ in dB leaves each reading of $X$ or $Y$ a
-scatter of $10^{-\mathrm{SNR}/20}$ of the level, which is also the scatter of the level as a fraction and of the phase
-in radians. Through the loop at $-4$ dBFS and $\tau = 0.1$ s, $10^{-140.2/20} = 9.8 \times 10^{-8}$: 0.1 ppm of level
-and 0.1 µrad of phase per reading. With the inputs alone, $10^{-154.0/20} = 2.0 \times 10^{-8}$. Sections 4 and 5
-show that the level's own fluctuation, about 1.1 ppm, is ten times larger than this over seconds, while the phase
-comes close to it.
+**Crosstalk at the reference.** The ranges of Table 4 count noise only. A lock-in referenced to the tone the
+interface's own output plays also reads the crosstalk bounded in Section 2, as a steady offset in $X$ and $Y$ that is
+coherent with the reference: at most 0.10 ppm of the test level on input 1 and 0.09 ppm on input 2, 140.0 and 140.7 dB
+below it. The bound lies above the noise of Table 4 for the inputs alone at every time constant; the shorted input 1
+reads $-158.1$ dBFS of noise at $\tau = 0.1$ s, 14.0 dB under the bound of $-144.1$ dBFS. An offset adds nothing to the
+readings' scatter while it stays steady, but a signal at the reference below the bound cannot be told from the
+crosstalk unless the crosstalk itself is read, with the device under test removed, and subtracted.
+
+**The resolution of one reading.** A range $\mathrm{SNR}$ in dB from the signal to the noise leaves each reading of
+$X$ or $Y$ a scatter of $10^{-\mathrm{SNR}/20}$ of the level, which is also the scatter of the level as a fraction and
+of the phase in radians. Through the loop at $-4$ dBFS and $\tau = 0.1$ s, $10^{-140.2/20} = 9.8 \times 10^{-8}$:
+0.1 ppm of level and 0.1 µrad of phase per reading. With the inputs alone, $10^{-154.0/20} = 2.0 \times 10^{-8}$.
+Sections 4 and 5 show that the level's own fluctuation, about 1.1 ppm, is ten times larger than this over seconds,
+while the phase comes close to it.
 
 **The reserve.** A lock-in's dynamic reserve is how strong a signal away from the reference can be, against the
 smallest signal at the reference that it still resolves, before the strong one spoils the reading. After the converter
-the only overload is the converter's full scale, and the filter removes everything outside $B$, so against noise and
-against lines that fall elsewhere the reserve is the range of Table 4: 158 to 178 dB with the inputs alone, at time
-constants from 0.1 to 10 s. It holds only where the strong signal leaves nothing at the reference. Its harmonics and its
+nothing but the analog path's own limits bounds the strong signal, and the filter removes everything outside $B$. Taking
+the strong signal at the test level, a level the path handled cleanly, the reserve against noise and against lines that
+fall elsewhere is the range of Table 4: 154 to 174 dB with the inputs alone, at time constants from 0.1 to 10 s. It
+holds only where the strong signal leaves nothing at the reference. Its harmonics and its
 intermodulation with other lines can land there. Through the loop, a tone at $-4$ dBFS has its second harmonic
 $74.5$ dB below it: an interferer at half the reference frequency would put that much onto the reference, far above the
 noise of Table 4. The reserve against such related frequencies is therefore about 75 dB through this loop, and against
-all others the 144 to 178 dB of Table 4.
+all others the 140 to 174 dB of Table 4.
 
 ## 4. The level: repeatable to about 1 ppm over seconds, wandering by hundreds of ppm over hours
 
@@ -281,7 +317,8 @@ signal in quadrature, not a change of delay. For a measurement, this means:
   the same signal cancelled 93 % of the shared drift over 3.7 h, while it doubles the short-term scatter, since the
   two inputs' fast fluctuations are independent. A level measured against a recent reference reading, or referred to
   the ratio of two inputs, is better than one read against a calibration hours old.
-- **The noise does not limit either over seconds** at a level near full scale: it leaves 0.1 ppm or less per reading
+- **The noise does not limit either over seconds** at the test level of about $-4$ dBFS: it leaves 0.1 ppm or less per
+  reading
   (Section 3), below the gain's flicker; at lower levels or shorter time constants the noise of Table 4 takes over.
 
 ## 7. What these measurements do not cover
@@ -293,6 +330,9 @@ signal in quadrature, not a change of delay. For a measurement, this means:
   harmonics of Section 2 include the output's.
 - **Long-term records of the microphone input's phase at the minimum gain, and records at references above 20 kHz,**
   where the converter's noise rises, were not taken.
+- **The crosstalk from the output** is bounded at one output level, one frequency and one layout of the cables
+  (Section 2). Whether it stays steady over time, and how large it is at other levels and frequencies, was not
+  measured.
 
 ## References
 

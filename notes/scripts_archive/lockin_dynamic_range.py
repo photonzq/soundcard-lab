@@ -29,8 +29,15 @@ FS the converter's peak) needs it: S = 10^(D/10) / 2, 3.01 dB below D. The lock-
 ../manual/ch22_lockin.md's example, S = 1e-15 FS^2/Hz and four sections of tau = 1 s (0.0781 Hz), reads -158.1 dBFS
 on the page, 20 log10(sqrt(2) sigma_X) with sigma_X = sqrt(S B); here D = 10 log10(2e-15) = -147.0 and
 N = -147.0 + 10 log10(0.0781) = -158.1 dBFS, the same.
-The dynamic range in a band is -N_B (dB below full scale); the signal-to-noise ratio at the tone's level L_t is
-L_t - N_B.
+The range in a band is the test level L_t less the noise, L_t - N_B: the ratio of the tone as it was measured, near
+-4 dBFS, to the noise. It is not taken to full scale, since a level nearer full scale may clip the input or raise its
+harmonics well before the converter's full scale (the user's choice).
+Crosstalk from the output: while each input was shorted, the interface's output kept playing its tone, so whatever
+reaches a shorted input from the output is inside spectra 2 and 4. At the output tone's frequency and its harmonics the
+script takes the highest bin within 2 bins of the line's place as an upper bound on that crosstalk. A line within 1.5
+bins of that place has a bin within half a bin of it, where the flat top reads the line's level within 0.01 dB, and no
+bin reads a line higher than that; the bin's noise is counted as crosstalk too, so the bound is conservative. The floor
+beside it (the median of 30 bins each side, beyond the main lobe) shows how far any line rises above the noise.
 
 Constants, with their sources:
   - HFT144D's main lobe reaches its first zero 7 bins from its centre: a sum of 7 cosine terms (G. Heinzel, A. Rudiger
@@ -62,6 +69,7 @@ BANDS = [("20 Hz to 200 Hz", 20, 200), ("200 Hz to 2 kHz", 200, 2000), ("2 kHz t
          ("20 Hz to 20 kHz", 20, 20000), ("20 kHz to 40 kHz", 20000, 40000), ("40 kHz to 90 kHz", 40000, 90000),
          ("20 Hz to 90 kHz", 20, 90000)]
 DENSITY_AT = [100.0, 1000.0, 10000.0]  # Hz: the density near these, over +-15 % of the frequency
+FLOOR_BINS = 30  # bins each side of a line, beyond its main lobe, whose median is the floor beside it
 
 
 def load(path, column):
@@ -113,6 +121,14 @@ def density(f, level, enbw, df, excluded, f0):
     return 10 * math.log10(np.mean(10 ** (level[sel] / 10))) - 10 * math.log10(enbw * df)
 
 
+def crosstalk_bound(level, c):
+    """At bin c: the highest bin within 2 bins, an upper bound on a line there, and the floor beside it (dBFS)."""
+    peak = float(np.max(level[c - 2:c + 3]))
+    side = np.r_[level[c - LOBE - FLOOR_BINS:c - LOBE], level[c + LOBE + 1:c + LOBE + 1 + FLOOR_BINS]]
+    floor = 10 * math.log10(np.median(10 ** (side / 10)))
+    return peak, floor
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # the density's unit, dBFS/\u221aHz, in any console or file
     if len(sys.argv) != 5:
@@ -145,19 +161,25 @@ def main():
              ("Input 2, line, low gain, shorted (the input alone)", short2, none, l3)]
     for title, level, excl, sig in cases:
         print(title)
-        print(f"  signal level {sig:.2f} dBFS")
-        print(f"  {'band':<22} {'noise (dBFS)':>13} {'range to full scale (dB)':>25} {'SNR at the signal (dB)':>23}")
+        print(f"  test level {sig:.2f} dBFS")
+        print(f"  {'band':<22} {'noise (dBFS)':>13} {'range below the test level (dB)':>32}")
         for name, lo, hi in BANDS:
             n = band_noise(f, level, enbw, excl, lo, hi)
-            print(f"  {name:<22} {n:>13.1f} {-n:>25.1f} {sig - n:>23.1f}")
+            print(f"  {name:<22} {n:>13.1f} {sig - n:>32.1f}")
         for f0 in DENSITY_AT:
             d = density(f, level, enbw, df, excl, f0)
             print(f"  density near {f0:g} Hz: {d:.1f} dBFS/\u221aHz")
         d1k = density(f, level, enbw, df, excl, 1000.0)
         for name, b in LOCKIN_B:
             n = d1k + 10 * math.log10(b)
-            print(f"  at 1 kHz in {b:.4g} Hz ({name}): noise {n:.1f} dBFS, range to full scale {-n:.1f} dB, "
-                  f"SNR at the signal {sig - n:.1f} dB")
+            print(f"  at 1 kHz in {b:.4g} Hz ({name}): noise {n:.1f} dBFS, range below the test level "
+                  f"{sig - n:.1f} dB")
+        if level is not loop1:
+            for h in (1, 2, 3):
+                bound, floor = crosstalk_bound(level, int(round(h * f1 / df)))
+                print(f"  crosstalk at {h} x the output's tone ({h * f1:.0f} Hz): at most {bound:.1f} dBFS, "
+                      f"{sig - bound:.1f} dB below the test level, {10 ** ((bound - sig) / 20) * 1e6:.2f} ppm of it; "
+                      f"the floor beside it {floor:.1f} dBFS, {bound - floor:.1f} dB under the bound")
         print()
 
 
