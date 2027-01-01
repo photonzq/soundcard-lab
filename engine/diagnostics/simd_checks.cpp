@@ -233,6 +233,103 @@ static void check_fir_block() {
                 vk_fir_name(vk_fir_best()));
 }
 
+// vk_xspec_accumulate (plan Section 182) against the loop that xspectrum.cpp's accumulate held before it, word for word
+// in xspec_plain below but for the struct's members as arguments: every kind, every bit. Bin counts 1 to 40 and longer
+// ones up to a 262144-point transform's; three sequences of six segments as accumulate makes them (the first stored,
+// then the running mean's w = 1/2, 1/3, ...; the exponential mean's w held at 1/3 from the fourth segment; no
+// averaging, every segment stored); four kinds of spectra (random, with x and y at different scales; all zero; y equal
+// to x; and values near the ends of double's range, whose squares come close to overflowing or fall into subnormals);
+// every array one double off its allocation's alignment, with guard values around each that must stay as they were.
+static void xspec_plain(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins,
+                        double w, bool replace) {
+    for (uint32_t k = 0; k < bins; ++k) {
+        double xr = xs[2 * k], xi = xs[2 * k + 1], yr = ys[2 * k], yi = ys[2 * k + 1];
+        double pxx = xr * xr + xi * xi, pyy = yr * yr + yi * yi;
+        double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;
+        if (replace) {
+            gxx[k] = pxx, gyy[k] = pyy, gxy[2 * k] = cr, gxy[2 * k + 1] = ci;
+        } else {
+            gxx[k] += (pxx - gxx[k]) * w;
+            gyy[k] += (pyy - gyy[k]) * w;
+            gxy[2 * k] += (cr - gxy[2 * k]) * w;
+            gxy[2 * k + 1] += (ci - gxy[2 * k + 1]) * w;
+        }
+    }
+}
+
+static void check_xspec() {
+    std::vector<uint32_t> counts;
+    for (uint32_t b = 1; b <= 40; ++b) counts.push_back(b);
+    for (uint32_t b : {257u, 513u, 1025u, 2049u, 4097u, 8193u, 32769u, 131073u}) counts.push_back(b);
+    const uint32_t most = 131073;
+    const double guard = -7.25;
+    // each array with one double before it (the one-off alignment) and two after it (the guards past its end)
+    std::vector<double> xs(2 * size_t{most} + 3), ys(xs.size());
+    std::vector<double> rxx(most + 3), ryy(most + 3), rxy(2 * size_t{most} + 3);  // the plain loop's averages
+    std::vector<double> oxx(most + 3), oyy(most + 3), oxy(2 * size_t{most} + 3);  // the kind's
+    uint64_t r = 24681357;
+    const auto next = [&r] {  // in [-0.5, 0.5)
+        r = r * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<double>(static_cast<int64_t>(r >> 11)) / 9007199254740992.0 - 0.5;
+    };
+    // a segment's spectra of the given kind: 0 random, 1 zero, 2 y equal to x, 3 near the ends of the range
+    const auto fill = [&](int data, uint32_t bins) {
+        for (size_t i = 1; i <= 2 * size_t{bins}; ++i) {
+            double x = 0.0, y = 0.0;
+            if (data == 0) x = 1e3 * next(), y = 1e-3 * next();
+            if (data == 2) x = y = next();
+            if (data == 3) {
+                const double big = (i & 1) ? 1e150 : 1e-160;  // squares near 1e300, or below the least normal double
+                x = big * next(), y = -big * next();
+            }
+            xs[i] = x, ys[i] = y;
+        }
+    };
+    // the weights of a sequence, as accumulate sets them: 0 the running mean, 1 the exponential mean of 3 segments,
+    // 2 no averaging; a negative weight stands for the segment stored as it is
+    const auto weight = [](int mode, int segment) {
+        if (mode == 2 || segment == 0) return -1.0;
+        return mode == 1 && segment + 1 > 3 ? 1.0 / 3 : 1.0 / (segment + 1);
+    };
+    int kinds = 0;
+    size_t cases = 0;
+    for (auto kind : {VK_SCALAR, VK_SSE2, VK_AVX, VK_NEON}) {
+        if (!vk_xspec_accumulate_kind(kind, xs.data() + 1, ys.data() + 1, oxx.data() + 1, oyy.data() + 1,
+                                      oxy.data() + 1, 0, 1.0, true))
+            continue;
+        ++kinds;
+        for (uint32_t bins : counts)
+            for (int data = 0; data < 4; ++data)
+                for (int mode = 0; mode < 3; ++mode) {
+                    for (auto* v : {&rxx, &ryy, &rxy, &oxx, &oyy, &oxy}) std::fill(v->begin(), v->end(), guard);
+                    for (int segment = 0; segment < 6; ++segment) {
+                        fill(data, bins);
+                        const double w = weight(mode, segment);
+                        xspec_plain(xs.data() + 1, ys.data() + 1, rxx.data() + 1, ryy.data() + 1, rxy.data() + 1,
+                                    bins, w, w < 0);
+                        require(vk_xspec_accumulate_kind(kind, xs.data() + 1, ys.data() + 1, oxx.data() + 1,
+                                                         oyy.data() + 1, oxy.data() + 1, bins, w, w < 0),
+                                "cross-spectrum accumulation");
+                    }
+                    const auto same = [](const std::vector<double>& a, const std::vector<double>& b) {
+                        return std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0;
+                    };
+                    require(same(rxx, oxx) && same(ryy, oyy) && same(rxy, oxy),
+                            "cross-spectrum accumulation: every bit as the plain loop's, the guards untouched");
+                    ++cases;
+                }
+    }
+    // the dispatching call is the kind this processor uses
+    fill(0, 1025);
+    for (auto* v : {&rxx, &oxx, &ryy, &oyy, &rxy, &oxy}) std::fill(v->begin(), v->end(), guard);
+    require(vk_xspec_accumulate_kind(vk_best(), xs.data() + 1, ys.data() + 1, rxx.data() + 1, ryy.data() + 1,
+                                     rxy.data() + 1, 1025, 0.5, false), "the best kind");
+    vk_xspec_accumulate(xs.data() + 1, ys.data() + 1, oxx.data() + 1, oyy.data() + 1, oxy.data() + 1, 1025, 0.5, false);
+    require(rxx == oxx && ryy == oyy && rxy == oxy, "vk_xspec_accumulate is the best kind");
+    std::printf("cross-spectrum accumulation: %d kinds, %zu cases, every bit as the plain loop's; this processor uses "
+                "%s\n", kinds, cases, vk_name(vk_best()));
+}
+
 template<class F> static double ns_per(size_t iterations, F fn) {
     double times[7];
     fn();
@@ -327,6 +424,29 @@ static void timing() {
         }
     }
 
+    // the cross-spectrum's accumulation (plan Section 182): one segment folded into the averages at each transform
+    // length N, bins = N/2 + 1, and its share of one core in the external mode's free run, where a segment comes every
+    // N/2 frames (hop = N/2, fra_run.cpp): fs / (N/2) segments a second, the share = that times the time of one
+    for (uint32_t n : {1024u, 4096u, 16384u, 65536u, 262144u}) {
+        const uint32_t bins = n / 2 + 1;
+        std::vector<double> xs(n + 2), ys(n + 2), gxx(bins), gyy(bins), gxy(n + 2);
+        for (uint32_t i = 0; i < n + 2; ++i) xs[i] = std::sin(0.001 * i), ys[i] = std::cos(0.0013 * i);
+        for (auto kind : {VK_SCALAR, VK_SSE2, VK_AVX, VK_NEON}) {
+            if (!vk_xspec_accumulate_kind(kind, xs.data(), ys.data(), gxx.data(), gyy.data(), gxy.data(), bins, 1.0,
+                                          true))
+                continue;
+            const double seg_ns = ns_per(std::max<size_t>(8, 10000000 / bins), [&] {
+                vk_xspec_accumulate_kind(kind, xs.data(), ys.data(), gxx.data(), gyy.data(), gxy.data(), bins, 0.25,
+                                         false);
+            });
+            const double per_s = 1.0 / (n / 2);  // segments a second per hertz of sample rate
+            std::printf("cross-spectrum accumulation, N = %6u, %-6s: %9.0f ns a segment, %6.3f ns a bin, %7.4f%% of "
+                        "one core at 48 kHz, %7.4f%% at 192 kHz (checksum %.6g)\n", n, vk_name(kind), seg_ns,
+                        seg_ns / bins, 100.0 * 48000.0 * per_s * seg_ns * 1e-9,
+                        100.0 * 192000.0 * per_s * seg_ns * 1e-9, gxx[bins / 3]);
+        }
+    }
+
     LockinBank bank{};
     lockin_init(&bank, 192000, 1);
     DemodConfig c{};
@@ -353,6 +473,7 @@ int main(int argc, char** argv) {
     check_rotation();
     check_dot();
     check_fir_block();
+    check_xspec();
     std::puts("SIMD checks passed");
     if (argc == 2 && std::strcmp(argv[1], "--time") == 0) timing();
 }

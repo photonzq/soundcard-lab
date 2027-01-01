@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "vector_kernels.h"
+
 static const double kPi = 3.14159265358979323846;
 
 bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
@@ -116,19 +118,11 @@ static void accumulate(XSpectrum* s) {
     if (s->cfg.average == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
         w = 1.0 / s->cfg.average_count;
     const bool replace = s->cfg.average == AVG_NONE || s->segments == 0;
-    for (uint32_t k = 0; k < bins; ++k) {
-        double xr = s->xs[2 * k], xi = s->xs[2 * k + 1], yr = s->ys[2 * k], yi = s->ys[2 * k + 1];
-        double pxx = xr * xr + xi * xi, pyy = yr * yr + yi * yi;
-        double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;  // conj(X) Y = (xr - i xi)(yr + i yi), Herlufsen Eq. 2.7
-        if (replace) {
-            s->gxx[k] = pxx, s->gyy[k] = pyy, s->gxy[2 * k] = cr, s->gxy[2 * k + 1] = ci;
-        } else {
-            s->gxx[k] += (pxx - s->gxx[k]) * w;
-            s->gyy[k] += (pyy - s->gyy[k]) * w;
-            s->gxy[2 * k] += (cr - s->gxy[2 * k]) * w;
-            s->gxy[2 * k + 1] += (ci - s->gxy[2 * k + 1]) * w;
-        }
-    }
+    // Per bin, the powers |X|^2 and |Y|^2 and the cross-spectrum conj(X) Y = (xr - i xi)(yr + i yi) (Herlufsen
+    // Eq. 2.7), stored or folded into the averages G <- G + (P - G) w, with the processor's vector instructions where
+    // it has them, every kind giving the plain loop's bits (vector_kernels.h; framework_plan.md, Section 182). The
+    // arrays are separate allocations (xspec_init), as the kernel needs.
+    vk_xspec_accumulate(s->xs, s->ys, s->gxx, s->gyy, s->gxy, bins, w, replace);
     if (s->cfg.average == AVG_NONE) s->segments = 1;
     else ++s->segments;
 }

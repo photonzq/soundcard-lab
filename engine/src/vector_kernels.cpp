@@ -506,6 +506,148 @@ void fir_neon(const double* h, uint32_t L, const double* x, double* y, uint32_t 
 }
 #endif
 
+// ---- the cross-spectrum's accumulation (plan Section 182) -----------------------------------------------------------
+// One bin: its powers and its cross-spectrum, stored or folded into the averages, in the order vector_kernels.h gives.
+// It is the plain loop (xspectrum.cpp's accumulate as it was) and the vector kinds' last bins.
+inline void xspec_bin(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t k, double w,
+                      bool replace) {
+    const double xr = xs[2 * k], xi = xs[2 * k + 1], yr = ys[2 * k], yi = ys[2 * k + 1];
+    const double pxx = xr * xr + xi * xi, pyy = yr * yr + yi * yi;
+    const double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;
+    if (replace) {
+        gxx[k] = pxx, gyy[k] = pyy, gxy[2 * k] = cr, gxy[2 * k + 1] = ci;
+    } else {
+        gxx[k] += (pxx - gxx[k]) * w;
+        gyy[k] += (pyy - gyy[k]) * w;
+        gxy[2 * k] += (cr - gxy[2 * k]) * w;
+        gxy[2 * k + 1] += (ci - gxy[2 * k + 1]) * w;
+    }
+}
+
+void xspec_scalar(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins, double w,
+                  bool replace) {
+    for (uint32_t k = 0; k < bins; ++k) xspec_bin(xs, ys, gxx, gyy, gxy, k, w, replace);
+}
+
+#if defined(VK_HAVE_X86)
+// SSE2: bins k and k + 1 in each vector. UNPCKLPD takes the low double of each of its two sources and UNPCKHPD the
+// high one (Intel SDM, 325462-093US, Vol. 2B, UNPCKLPD and UNPCKHPD), so that from two bins' pairs they give the two
+// real parts and the two imaginary parts; the cross-spectrum's two parts go back side by side the same way, so that its
+// average works in gxy's own layout, one bin's pair a vector. Each lane performs the plain loop's operations in its
+// order.
+void xspec_sse2(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins, double w,
+                bool replace) {
+    const __m128d vw = _mm_set1_pd(w);
+    uint32_t k = 0;
+    for (; k + 2 <= bins; k += 2) {
+        const __m128d x0 = _mm_loadu_pd(xs + 2 * k), x1 = _mm_loadu_pd(xs + 2 * k + 2);
+        const __m128d y0 = _mm_loadu_pd(ys + 2 * k), y1 = _mm_loadu_pd(ys + 2 * k + 2);
+        const __m128d xr = _mm_unpacklo_pd(x0, x1), xi = _mm_unpackhi_pd(x0, x1);
+        const __m128d yr = _mm_unpacklo_pd(y0, y1), yi = _mm_unpackhi_pd(y0, y1);
+        const __m128d pxx = _mm_add_pd(_mm_mul_pd(xr, xr), _mm_mul_pd(xi, xi));
+        const __m128d pyy = _mm_add_pd(_mm_mul_pd(yr, yr), _mm_mul_pd(yi, yi));
+        const __m128d cr = _mm_add_pd(_mm_mul_pd(xr, yr), _mm_mul_pd(xi, yi));
+        const __m128d ci = _mm_sub_pd(_mm_mul_pd(xr, yi), _mm_mul_pd(xi, yr));
+        const __m128d c0 = _mm_unpacklo_pd(cr, ci), c1 = _mm_unpackhi_pd(cr, ci);  // bin k's pair, bin k + 1's
+        if (replace) {
+            _mm_storeu_pd(gxx + k, pxx);
+            _mm_storeu_pd(gyy + k, pyy);
+            _mm_storeu_pd(gxy + 2 * k, c0);
+            _mm_storeu_pd(gxy + 2 * k + 2, c1);
+        } else {
+            const __m128d a = _mm_loadu_pd(gxx + k), b = _mm_loadu_pd(gyy + k);
+            const __m128d g0 = _mm_loadu_pd(gxy + 2 * k), g1 = _mm_loadu_pd(gxy + 2 * k + 2);
+            _mm_storeu_pd(gxx + k, _mm_add_pd(a, _mm_mul_pd(_mm_sub_pd(pxx, a), vw)));
+            _mm_storeu_pd(gyy + k, _mm_add_pd(b, _mm_mul_pd(_mm_sub_pd(pyy, b), vw)));
+            _mm_storeu_pd(gxy + 2 * k, _mm_add_pd(g0, _mm_mul_pd(_mm_sub_pd(c0, g0), vw)));
+            _mm_storeu_pd(gxy + 2 * k + 2, _mm_add_pd(g1, _mm_mul_pd(_mm_sub_pd(c1, g1), vw)));
+        }
+    }
+    for (; k < bins; ++k) xspec_bin(xs, ys, gxx, gyy, gxy, k, w, replace);
+}
+
+// AVX: bins k to k + 3 in each vector. The 32-byte UNPCKLPD and UNPCKHPD act within each 128-bit half on its own, so
+// VPERM2F128 first gathers bins k and k + 2 into one register and k + 1 and k + 3 into the other: bits 1:0 of its
+// immediate choose the result's low half and bits 5:4 its high half, 0 and 1 being the first source's low and high
+// halves and 2 and 3 the second's, so that 20H joins the two sources' low halves and 31H their high halves (Intel SDM,
+// 325462-093US, Vol. 2C, VPERM2F128). The unpacks then give the parts in bin order, and the cross-spectrum goes back by
+// the same two steps in reverse. Each lane performs the plain loop's operations in its order.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+VK_TARGET_AVX void xspec_avx(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins,
+                             double w, bool replace) {
+    const __m256d vw = _mm256_set1_pd(w);
+    uint32_t k = 0;
+    for (; k + 4 <= bins; k += 4) {
+        const __m256d xa = _mm256_loadu_pd(xs + 2 * k), xb = _mm256_loadu_pd(xs + 2 * k + 4);
+        const __m256d ya = _mm256_loadu_pd(ys + 2 * k), yb = _mm256_loadu_pd(ys + 2 * k + 4);
+        const __m256d x02 = _mm256_permute2f128_pd(xa, xb, 0x20), x13 = _mm256_permute2f128_pd(xa, xb, 0x31);
+        const __m256d y02 = _mm256_permute2f128_pd(ya, yb, 0x20), y13 = _mm256_permute2f128_pd(ya, yb, 0x31);
+        const __m256d xr = _mm256_unpacklo_pd(x02, x13), xi = _mm256_unpackhi_pd(x02, x13);
+        const __m256d yr = _mm256_unpacklo_pd(y02, y13), yi = _mm256_unpackhi_pd(y02, y13);
+        const __m256d pxx = _mm256_add_pd(_mm256_mul_pd(xr, xr), _mm256_mul_pd(xi, xi));
+        const __m256d pyy = _mm256_add_pd(_mm256_mul_pd(yr, yr), _mm256_mul_pd(yi, yi));
+        const __m256d cr = _mm256_add_pd(_mm256_mul_pd(xr, yr), _mm256_mul_pd(xi, yi));
+        const __m256d ci = _mm256_sub_pd(_mm256_mul_pd(xr, yi), _mm256_mul_pd(xi, yr));
+        const __m256d lo = _mm256_unpacklo_pd(cr, ci), hi = _mm256_unpackhi_pd(cr, ci);  // bins k, k + 2; k + 1, k + 3
+        const __m256d c01 = _mm256_permute2f128_pd(lo, hi, 0x20), c23 = _mm256_permute2f128_pd(lo, hi, 0x31);
+        if (replace) {
+            _mm256_storeu_pd(gxx + k, pxx);
+            _mm256_storeu_pd(gyy + k, pyy);
+            _mm256_storeu_pd(gxy + 2 * k, c01);
+            _mm256_storeu_pd(gxy + 2 * k + 4, c23);
+        } else {
+            const __m256d a = _mm256_loadu_pd(gxx + k), b = _mm256_loadu_pd(gyy + k);
+            const __m256d g0 = _mm256_loadu_pd(gxy + 2 * k), g1 = _mm256_loadu_pd(gxy + 2 * k + 4);
+            _mm256_storeu_pd(gxx + k, _mm256_add_pd(a, _mm256_mul_pd(_mm256_sub_pd(pxx, a), vw)));
+            _mm256_storeu_pd(gyy + k, _mm256_add_pd(b, _mm256_mul_pd(_mm256_sub_pd(pyy, b), vw)));
+            _mm256_storeu_pd(gxy + 2 * k, _mm256_add_pd(g0, _mm256_mul_pd(_mm256_sub_pd(c01, g0), vw)));
+            _mm256_storeu_pd(gxy + 2 * k + 4, _mm256_add_pd(g1, _mm256_mul_pd(_mm256_sub_pd(c23, g1), vw)));
+        }
+    }
+    _mm256_zeroupper();  // no AVX-to-SSE transition penalty in the code after it
+    for (; k < bins; ++k) xspec_bin(xs, ys, gxx, gyy, gxy, k, w, replace);
+}
+#endif
+
+#if defined(VK_HAVE_NEON)
+// NEON: bins k and k + 1 in each vector. LD2 loads a run of pairs split into their first and their second members, the
+// real and the imaginary parts, and ST2 stores two vectors interleaved the same way (the Arm A64 instructions LD2 and
+// ST2, multiple structures, behind vld2q_f64 and vst2q_f64), so the cross-spectrum's average works on the parts of gxy
+// directly. Separate multiplies and adds, as the plain loop's, not the fused FMLA: every kind gives the plain loop's
+// bits (vector_kernels.h).
+void xspec_neon(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins, double w,
+                bool replace) {
+    const float64x2_t vw = vdupq_n_f64(w);
+    uint32_t k = 0;
+    for (; k + 2 <= bins; k += 2) {
+        const float64x2x2_t x = vld2q_f64(xs + 2 * k), y = vld2q_f64(ys + 2 * k);
+        const float64x2_t xr = x.val[0], xi = x.val[1], yr = y.val[0], yi = y.val[1];
+        const float64x2_t pxx = vaddq_f64(vmulq_f64(xr, xr), vmulq_f64(xi, xi));
+        const float64x2_t pyy = vaddq_f64(vmulq_f64(yr, yr), vmulq_f64(yi, yi));
+        const float64x2_t cr = vaddq_f64(vmulq_f64(xr, yr), vmulq_f64(xi, yi));
+        const float64x2_t ci = vsubq_f64(vmulq_f64(xr, yi), vmulq_f64(xi, yr));
+        float64x2x2_t c;
+        if (replace) {
+            vst1q_f64(gxx + k, pxx);
+            vst1q_f64(gyy + k, pyy);
+            c.val[0] = cr;
+            c.val[1] = ci;
+        } else {
+            const float64x2_t a = vld1q_f64(gxx + k), b = vld1q_f64(gyy + k);
+            const float64x2x2_t g = vld2q_f64(gxy + 2 * k);
+            vst1q_f64(gxx + k, vaddq_f64(a, vmulq_f64(vsubq_f64(pxx, a), vw)));
+            vst1q_f64(gyy + k, vaddq_f64(b, vmulq_f64(vsubq_f64(pyy, b), vw)));
+            c.val[0] = vaddq_f64(g.val[0], vmulq_f64(vsubq_f64(cr, g.val[0]), vw));
+            c.val[1] = vaddq_f64(g.val[1], vmulq_f64(vsubq_f64(ci, g.val[1]), vw));
+        }
+        vst2q_f64(gxy + 2 * k, c);
+    }
+    for (; k < bins; ++k) xspec_bin(xs, ys, gxx, gyy, gxy, k, w, replace);
+}
+#endif
+
 VkFirKind detect_fir() {
 #if defined(VK_HAVE_X86)
     return have_avx() ? (have_fma() ? VKF_AVX_FMA : VKF_AVX) : VKF_SSE2;
@@ -662,4 +804,44 @@ FirFn fir_choice() {
 void vk_fir_block(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
     static const FirFn fn = fir_choice();  // once; thread-safe since C++11, and nothing allocates
     fn(h, L, x, y, n);
+}
+
+bool vk_xspec_accumulate_kind(VectorKind kind, const double* xs, const double* ys, double* gxx, double* gyy,
+                              double* gxy, uint32_t bins, double w, bool replace) {
+    switch (kind) {
+    case VK_SCALAR: xspec_scalar(xs, ys, gxx, gyy, gxy, bins, w, replace); return true;
+#if defined(VK_HAVE_X86)
+    case VK_SSE2: xspec_sse2(xs, ys, gxx, gyy, gxy, bins, w, replace); return true;
+    case VK_AVX:
+        if (vk_best() != VK_AVX) return false;
+        xspec_avx(xs, ys, gxx, gyy, gxy, bins, w, replace);
+        return true;
+#endif
+#if defined(VK_HAVE_NEON)
+    case VK_NEON: xspec_neon(xs, ys, gxx, gyy, gxy, bins, w, replace); return true;
+#endif
+    default: return false;
+    }
+}
+
+namespace {
+typedef void (*XspecFn)(const double*, const double*, double*, double*, double*, uint32_t, double, bool);
+XspecFn xspec_choice() {
+    switch (vk_best()) {
+#if defined(VK_HAVE_X86)
+    case VK_AVX: return xspec_avx;
+    case VK_SSE2: return xspec_sse2;
+#endif
+#if defined(VK_HAVE_NEON)
+    case VK_NEON: return xspec_neon;
+#endif
+    default: return xspec_scalar;
+    }
+}
+}  // namespace
+
+void vk_xspec_accumulate(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins,
+                         double w, bool replace) {
+    static const XspecFn fn = xspec_choice();  // once; thread-safe since C++11, and nothing allocates
+    fn(xs, ys, gxx, gyy, gxy, bins, w, replace);
 }

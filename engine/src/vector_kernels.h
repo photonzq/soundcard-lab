@@ -57,3 +57,20 @@ bool vk_fir_block_kind(VkFirKind kind, const double* h, uint32_t L, const double
 // The kind vk_fir_block uses on this processor (AVX with FMA where both are there), and a kind's name.
 VkFirKind vk_fir_best();
 const char* vk_fir_name(VkFirKind kind);
+
+// The cross-spectrum's accumulation (xspectrum.cpp, accumulate; framework_plan.md, Section 182), for each bin k < bins
+// of the spectra xs and ys, held as pairs (xs[2k], xs[2k + 1]) = (x_r, x_i) and likewise for y:
+//   P_xx = x_r x_r + x_i x_i,   P_yy = y_r y_r + y_i y_i,
+//   conj(X) Y = (x_r y_r + x_i y_i,  x_r y_i - x_i y_r)   (Herlufsen's S_AB = A* B, Eq. 2.7, cited in xspectrum.h),
+// each stored as it is (replace) into gxx[k], gyy[k] and (gxy[2k], gxy[2k + 1]), or folded into the average there,
+// G <- G + (P - G) w. Each bin is independent of the others, so the vector kinds take two bins a vector (SSE2, NEON) or
+// four (AVX), then the last bins one at a time, the arrays needing no alignment (and not overlapping). Every kind
+// performs each bin's operations in the order written, each product rounded before its sum, so that every kind gives
+// the plain loop's bits exactly (the reason is vk_fir_block's above; engine/CMakeLists.txt compiles this file without
+// contraction on GCC and Clang, and MSVC does not contract by default).
+void vk_xspec_accumulate(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins,
+                         double w, bool replace);
+// The same with the given kind, for the checks and the benchmark: false, nothing written, when this processor or this
+// build has no such kind.
+bool vk_xspec_accumulate_kind(VectorKind kind, const double* xs, const double* ys, double* gxx, double* gyy,
+                              double* gxy, uint32_t bins, double w, bool replace);
