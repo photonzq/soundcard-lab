@@ -1,7 +1,7 @@
 """One fix of the fifth Linux run (framework_plan.md, Section 37.5) committed on main through a temporary index: the
-named files whole from the working tree (line ends made LF), each only if HEAD's blob is still the one the fix was made
-on (BASE=BLOB pairs, from `git rev-parse HEAD:<path>` before the edit; NEW for a file not in HEAD), main moved with the
-old HEAD as guard, then the shared index refreshed for those paths alone.
+named files whole from the working tree (a text file's line ends made LF, a picture's bytes as they are), each only if
+HEAD's blob is still the one the fix was made on (BASE=BLOB pairs, from `git rev-parse HEAD:<path>` before the edit; NEW
+for a file not in HEAD), main moved with the old HEAD as guard, then the shared index refreshed for those paths alone.
 
     python commit_paths.py MESSAGE_FILE PATH=BASE_BLOB [PATH=BASE_BLOB ...] [--update]   (from the repository's root)
 """
@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+BINARY = (".png", ".jpg", ".pdf", ".zip", ".gz")  # committed as they are
 
 
 def git(*args, env=None, inp=None):
@@ -32,9 +35,14 @@ def main():
                 sys.exit(f"{path}: in HEAD already")
         elif now != base:
             sys.exit(f"{path}: HEAD's blob is {now[:8]}, not the {base[:8]} the fix was made on")
-        data = Path(path).read_bytes().replace(b"\r\n", b"\n")
-        if b"\0" in data:
-            sys.exit(f"{path}: NUL bytes, a stale read")
+        data = Path(path).read_bytes()
+        if path.lower().endswith(BINARY):  # a picture's bytes as they are: no line ends to change, NULs belong there
+            if path.lower().endswith(".png") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                sys.exit(f"{path}: not a PNG, a stale read")
+        else:
+            data = data.replace(b"\r\n", b"\n")
+            if b"\0" in data:
+                sys.exit(f"{path}: NUL bytes, a stale read")
         blobs[path] = data
     fd, idx = tempfile.mkstemp(prefix="scm-index-")
     os.close(fd)

@@ -40,6 +40,7 @@ soundcardlab is meant to be not only feature-rich but also efficient: its engine
 
 ### Digital Lock-in Amplifier (`/lockin`)
 - Up to **8 simultaneous demodulators** and **2 PLLs** taking either a single input channel or a digital two-channel difference (`A − B`, computed in software from two separate input channels rather than a true hardware differential front end), with internal oscillator / generator tone / PLL references, harmonic detection, IIR or synchronous-mean filtering, ratio mode, auto-phase, real-time statistics, strip chart & X–Y plotting, disk history logging, and low-latency fast demodulators with a **PI feedback controller** acting on generator amplitude, phase, or frequency.
+- How well it works on a real interface, measured on a Topping E2x2: its dynamic range and reserve, and the stability of the level and the phase it reads, in [`notes/lockin_performance.md`](notes/lockin_performance.md).
 
 ### Frequency Response Analyser (`/fra`)
 - **Measurement modes** include single-channel measurements referenced to the generator and two-channel measurements of the response relative to a reference input (H<sub>1</sub>, H<sub>2</sub> and coherence). Both support raw or filtered input, with correction for the input filter’s response.

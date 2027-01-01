@@ -1,0 +1,313 @@
+# The sound card as a lock-in amplifier: range, reserve and stability measured on a Topping E2x2
+
+The program's lock-in (`framework/framework_plan.md`, Section 22) demodulates an input in software after the sound
+card's converter, with up to eight demodulators, four low-pass sections each and a PLL. How useful that is as an
+instrument depends on three things this note measures on one USB interface, a Topping E2x2 at 192 kHz: how far the
+smallest signal it resolves lies below the largest it takes (Sections 1 and 2), how far apart the two stay when a strong
+signal shares the input (Section 3), and how steady the level and the phase it reads stay over seconds and hours
+(Sections 4 to 6). The first part rests on four spectra taken for this note; the second on the lock-in records of
+`framework/gain_stability.md` and of the Linux frame-drop study, `framework/e2x2_frame_drops.md`, whose figures it
+reuses.
+
+*Table 1. The headline numbers, each explained in the section named.*
+
+| Quantity | Value | Section |
+|---|---|---|
+| Noise of the inputs alone near 1 kHz (input 1 at minimum gain, input 2 at a low gain) | $-156.8$ and $-156.3$ dBFS/√Hz | 2 |
+| Signal-to-noise ratio from 20 Hz to 20 kHz at a $-4$ dBFS tone, the inputs alone | 110.5 and 109.4 dB | 2 |
+| The same through the interface's own loop, line output to input 1 | 100.1 dB | 2 |
+| Range from full scale to the noise in the lock-in's band at 1 kHz, $\tau = 0.1$, 1 and 10 s, the inputs alone | 158, 168 and 178 dB | 3 |
+| The same through the loop | 144, 154 and 164 dB | 3 |
+| Level: repeatability over seconds (Allan deviation at 1.3 s), line and microphone input | 1.09 and 1.26 ppm | 4 |
+| Level: drift over 11.6 h, and its temperature coefficient | about 1000 ppm; $+265$ and $+180$ ppm/K | 4 |
+| Phase at 1 kHz: Allan deviation over 0.8 s, microphone input | 74 nrad, 12 ps of delay | 5 |
+| Phase: drift over 11.6 h, and its temperature coefficient | 26 and 16 µrad; $-10.7$ and $-6.2$ µrad/K | 5 |
+| Output-to-input alignment in the Linux records of 2.15 h and 29 min | held to 0.16 and 0.11 ns, no slip | 5 |
+
+## 1. What sets the range of a lock-in that runs after the converter
+
+A lock-in multiplies the input by the reference and averages the product through its low-pass filter. Whatever lies
+outside the filter's noise bandwidth $B$ around the reference frequency is rejected, so the noise that reaches its
+output is the input's noise density $S$ at the reference times $B$ (`framework/framework_plan.md`, Eq. 28):
+
+$$
+\sigma_X = \sqrt{S\,B} ,
+\tag{1}
+$$
+
+with $X$ the in-phase output in FS rms and $S$ the one-sided density in FS²/Hz. A commercial analog lock-in places gain
+and filters before its converter and trades its sensitivity against its dynamic reserve by switching them. The sound
+card has one fixed analog path ahead of a 24-bit converter, and the program demodulates the converter's samples; the
+lock-in reads them without the input filter of `framework/framework_plan.md`, Section 27, which would scale the signal
+and the noise at the reference alike (Section 27.6). Two quantities of the converter therefore set the range:
+
+- the **largest signal**, the converter's full scale, a sine of 0 dBFS, which no setting of the program can raise;
+- the **noise density** $S$ of the analog path and the converter near the reference, which Eq. (1) integrates over $B$.
+
+The 24 bits do not limit it: a converter step of $q = 2^{-23}$ of full scale spreads its rounding noise, $q^2/12$, over
+the band to $f_s/2 = 96$ kHz, a density of $10\log_{10}[2 \times (2^{-23})^2 / (12 \times 96\,000)] = -196$ dBFS/√Hz,
+40 dB below what the inputs measure in Section 2.
+
+**The units.** Every level here is referred to a full-scale sine, as dBFS is: a full-scale sine reads 0 dBFS, and a
+density in dBFS/√Hz is $10\log_{10}(2S)$, the density relative to that sine's power of ½ FS². A signal-to-noise ratio is
+then a plain difference of two such numbers, and no further factor of two enters it. The density's absolute value in
+FS²/Hz, one-sided, is $S = 10^{D/10}/2$, 3.01 dB below the number in dBFS/√Hz. The lock-in's reading agrees: the
+manual's example of $S = 10^{-15}$ FS²/Hz and four sections of $\tau = 1$ s reads $-158.1$ dBFS on the Lock-in page
+(`manual/ch22_lockin.md`), and $10\log_{10}(2 \times 10^{-15}) + 10\log_{10}(0.0781) = -147.0 - 11.1 = -158.1$ dBFS.
+
+## 2. The noise and the dynamic range of the two inputs, in bands
+
+**The measurements.** On 31 December 2026 the user took four spectra on the main page, all at 192 kHz with 65 536
+points, Heinzel's HFT144D flat-top window (a noise bandwidth of 4.5386 bins, 13.30 Hz), 50 % overlap and linear
+averaging over 115 to 662 segments (Figures 1 to 4):
+
+1. **Input 1, the microphone input, looped from the interface's line output.** One leg of a balanced line output went,
+   single-ended, into input 1's XLR connector, with the input's gain at its minimum; the output's level was raised until
+   the 1 kHz tone read $-4.05$ dBFS. This is the loop a frequency-response measurement with the interface's own output
+   uses: the noise is that of the output and the input together.
+2. **Input 1 shorted,** at the same minimum gain: the input's own noise. Against the $-4.05$ dBFS of the first spectrum
+   it gives the lower bound of the signal-to-noise ratio that an external, quieter or filtered excitation could reach.
+3. **Input 2, the line input, from an external generator** at 5 Vpp, single-ended, with the gain at a low position, not
+   its minimum, to reach $-3.78$ dBFS (the line input could not be driven that high from the interface's output). Only
+   the tone's level is taken from it: the generator brings its own noise, its hum at 60 Hz and lines of its own
+   (Figure 3), so a loop's range does not apply here.
+4. **Input 2 shorted,** at the same gain: the input's own noise.
+
+![Figure 1](figures/lockin_dr_input1_loop.png)
+
+*Figure 1. Input 1 (microphone input at its minimum gain) looped from the E2x2's line output, a 1 kHz tone at
+$-4.05$ dBFS; each bin reads the power in 13.30 Hz. The picture as the main page saved it, its bar carrying the
+spectrum's settings.*
+
+![Figure 2](figures/lockin_dr_input1_shorted.png)
+
+*Figure 2. Input 1 shorted, at the same minimum gain.*
+
+![Figure 3](figures/lockin_dr_input2_generator.png)
+
+*Figure 3. Input 2 (line input at a low gain) from an external generator at 5 Vpp, the tone at $-3.78$ dBFS; the hum at
+60 Hz and the lines beside the tone are the generator's and its connection's.*
+
+![Figure 4](figures/lockin_dr_input2_shorted.png)
+
+*Figure 4. Input 2 shorted, at the same gain as in Figure 3.*
+
+**How a spectrum is read.** A bin of the main page's spectrum reads $L = 10\log_{10}(2P)$, $P$ the one-sided power in
+the bin in FS², so that noise of the one-sided density $S$ reads $10\log_{10}(2 S\,E\,\Delta f)$, with $E = 4.5386$ bins
+the window's noise bandwidth and $\Delta f = 192\,000 / 65\,536 = 2.9297$ Hz the bin spacing (`framework/interfaces.md`,
+Section 10, the spectrum's values). The noise in a band and the density near a frequency are therefore
+
+$$
+N_B = 10\log_{10}\frac{\sum_k 10^{L_k/10}}{E} , \qquad
+D = 10\log_{10}\Big\langle 10^{L_k/10}\Big\rangle - 10\log_{10}(E\,\Delta f) ,
+\tag{2}
+$$
+
+the sum over the band's bins and the mean over the bins within 15 % of the frequency. In the looped spectrum the tone's
+and its harmonics' main lobes are left out, 8 bins each side of their centres (HFT144D's lobe reaches its first zero at
+7 bins), and replaced in the sum by the mean of the band's other bins. For the shorted input near 1 kHz, for instance,
+the bins read about $-145.6$ dBFS on average, so that
+$D = -145.6 - 10\log_{10}(4.5386 \times 2.9297) = -145.6 - 11.2 = -156.8$ dBFS/√Hz. The dynamic range to full scale
+in a band is $-N_B$, and the signal-to-noise ratio at the tone's level $L_t$ is $L_t - N_B$.
+`scripts_archive/lockin_dynamic_range.py` does this for every band and prints Tables 2 to 4; the spectra themselves
+are kept outside the repository.
+
+*Table 2. The noise in each band (dBFS) and the signal-to-noise ratio it leaves at the tone's level, $-4.05$ dBFS for
+input 1 and $-3.78$ dBFS for input 2 (dB). The range to full scale is the noise's value without its sign.*
+
+| Band | Input 1 looped: noise | SNR | Input 1 shorted: noise | SNR | Input 2 shorted: noise | SNR |
+|---|---|---|---|---|---|---|
+| 20 Hz to 200 Hz | $-111.7$ | 107.6 | $-128.1$ | 124.1 | $-129.0$ | 125.2 |
+| 200 Hz to 2 kHz | $-110.8$ | 106.8 | $-124.1$ | 120.0 | $-123.5$ | 119.8 |
+| 2 kHz to 20 kHz | $-106.3$ | 102.3 | $-115.3$ | 111.2 | $-113.7$ | 109.9 |
+| 20 Hz to 20 kHz | $-104.1$ | 100.1 | $-114.5$ | 110.5 | $-113.2$ | 109.4 |
+| 20 kHz to 40 kHz | $-107.3$ | 103.3 | $-113.1$ | 109.1 | $-111.8$ | 108.1 |
+| 40 kHz to 90 kHz | $-91.1$ | 87.0 | $-90.8$ | 86.8 | $-91.1$ | 87.4 |
+| 20 Hz to 90 kHz | $-90.8$ | 86.7 | $-90.8$ | 86.7 | $-91.1$ | 87.3 |
+
+*Table 3. The noise density near three frequencies (dBFS/√Hz, Eq. 2).*
+
+| Near | Input 1 looped | Input 1 shorted | Input 2 shorted |
+|---|---|---|---|
+| 100 Hz | $-136.0$ | $-151.9$ | $-152.4$ |
+| 1 kHz | $-143.0$ | $-156.8$ | $-156.3$ |
+| 10 kHz | $-149.2$ | $-157.9$ | $-156.3$ |
+
+What the tables say:
+
+- **The two inputs alone are alike.** At minimum gain on the microphone input and at a low gain on the line input, both
+  lie near $-156$ to $-158$ dBFS/√Hz above 1 kHz and rise by 4 to 5 dB toward 100 Hz. With a tone at $-4$ dBFS they
+  leave 110.5 and 109.4 dB from 20 Hz to 20 kHz, and 120 to 125 dB in the two lower decades.
+- **Through the interface's own loop the output sets the floor.** The looped input's density near 1 kHz, $-143.0$
+  dBFS/√Hz, is 13.8 dB above the same input shorted, and 16 dB above it near 100 Hz: the output's noise, raised with the
+  output's level, dominates. A measurement that excites a device from the interface's output therefore has about 100 dB
+  from 20 Hz to 20 kHz at this level, and a quieter or filtered excitation can gain up to 10 dB more in that band.
+- **Above 40 kHz the converter's noise rises** on every input alike, from about $-145$ to $-120$ dBFS per bin toward
+  the Nyquist frequency (Figures 1, 2 and 4), which takes the range above 40 kHz down to about 87 dB. A lock-in at a
+  reference above 40 kHz sees that density; below 20 kHz it sees the floor of Table 3.
+- **The loop's distortion** at $-4.05$ dBFS is $-74.5$ dBc at the second harmonic, $-99.0$ dBc at the third, $-115.4$
+  at the fourth and $-100.5$ at the fifth (the script's output). Section 3 uses it.
+
+The lock-in records of Sections 4 and 5 give an independent reading of the same noise. There, the phase's scatter at
+0.1 s bounds the noise added to the signal: at most $1.50 \times 10^{-8}$ FS in $X$ or $Y$ on the line input, in the
+engine's noise bandwidth of 0.757 Hz (`framework/gain_stability.md`, Section 4). By Eq. (1) that is a density of
+$10\log_{10}[2 \times (1.50 \times 10^{-8})^2 / 0.757] = -152.3$ dBFS/√Hz, between the inputs alone and the loop of
+Table 3, as a loop of another output level and gain setting would be.
+
+## 3. What this leaves the lock-in: its range and its reserve
+
+**The range in the lock-in's band.** Eq. (1) turns the densities of Table 3 into the noise the lock-in reads at 1 kHz:
+$N = D + 10\log_{10} B$, with $B$ the noise bandwidth of four low-pass sections, $5/(64\tau)$
+(`framework/framework_plan.md`, Eq. 27), or 0.757 Hz as the engine records it for $\tau = 0.1$ s with the bank's two
+means. For the shorted input 1, $N = -156.8 + 10\log_{10} 0.757 = -156.8 - 1.2 = -158.1$ dBFS at $\tau = 0.1$ s.
+
+*Table 4. At 1 kHz, the range from full scale to the noise in the lock-in's noise bandwidth $B$ (dB), and the
+signal-to-noise ratio at the tone's level of Section 2 (dB, in parentheses).*
+
+| Four sections, $\tau$ | $B$ | Input 1 looped | Input 1 shorted | Input 2 shorted |
+|---|---|---|---|---|
+| 0.1 s | 0.757 Hz | 144.3 (140.2) | 158.1 (154.0) | 157.5 (153.8) |
+| 1 s | 0.0781 Hz | 154.1 (150.1) | 167.9 (163.9) | 167.4 (163.6) |
+| 10 s | 0.00781 Hz | 164.1 (160.1) | 177.9 (173.9) | 177.4 (173.6) |
+
+**The resolution of one reading.** A signal-to-noise ratio $\mathrm{SNR}$ in dB leaves each reading of $X$ or $Y$ a
+scatter of $10^{-\mathrm{SNR}/20}$ of the level, which is also the scatter of the level as a fraction and of the phase
+in radians. Through the loop at $-4$ dBFS and $\tau = 0.1$ s, $10^{-140.2/20} = 9.8 \times 10^{-8}$: 0.1 ppm of level
+and 0.1 µrad of phase per reading. With the inputs alone, $10^{-154.0/20} = 2.0 \times 10^{-8}$. Sections 4 and 5
+show that the level's own fluctuation, about 1.1 ppm, is ten times larger than this over seconds, while the phase
+comes close to it.
+
+**The reserve.** A lock-in's dynamic reserve is how strong a signal away from the reference can be, against the
+smallest signal at the reference that it still resolves, before the strong one spoils the reading. After the converter
+the only overload is the converter's full scale, and the filter removes everything outside $B$, so against noise and
+against lines that fall elsewhere the reserve is the range of Table 4: 158 to 178 dB with the inputs alone, at time
+constants from 0.1 to 10 s. It holds only where the strong signal leaves nothing at the reference. Its harmonics and its
+intermodulation with other lines can land there. Through the loop, a tone at $-4$ dBFS has its second harmonic
+$74.5$ dB below it: an interferer at half the reference frequency would put that much onto the reference, far above the
+noise of Table 4. The reserve against such related frequencies is therefore about 75 dB through this loop, and against
+all others the 144 to 178 dB of Table 4.
+
+## 4. The level: repeatable to about 1 ppm over seconds, wandering by hundreds of ppm over hours
+
+`framework/gain_stability.md` recorded the lock-in for 11.6 h on the E2x2 at 192 kHz, one balanced line output feeding
+input 1's line input with one leg and input 2's microphone input with the other, at $-7.90$ and $-4.03$ dBFS, four
+sections of $\tau = 0.1$ s at 10 readings a second (Figure 5). A second record of 9.7 h beside a temperature logger
+gave the temperature coefficients (Figure 8). Its findings for the level:
+
+- **Over seconds,** the Allan deviation of the level is 1.09 ppm on the line input and 1.26 ppm on the microphone input
+  at 1.3 s, and stays near that to 10 s (Figure 6). Averaging longer does not lower it: it is a flicker of the gain, not
+  an added noise, which by the phase's scatter accounts for at most about 1 % of it. The single-sideband AM noise is
+  $-113.3$ and $-111.8$ dBc/Hz at 0.1 Hz.
+- **Over minutes to hours,** each input wanders: 5 ppm at 94 s, about 33 ppm at 798 s, and about 1000 ppm peak to peak
+  over the 11.6 h, at straight-line drifts of $-46.4$ and $-78.5$ ppm/h, in stages that both inputs mostly share.
+- **The ratio of the two inputs** cancels what they share: over a settled stage of 3.7 h it stayed within 16 ppm, 93 %
+  of the common drift removed. The two paths can also part, by 441 ppm in 80 minutes.
+- **With the room's temperature,** the levels follow a warming at $+265$ ppm/K on the line input and $+180$ ppm/K on the
+  microphone input, with lags of 13 and 6 minutes, but also drift by themselves through hours of a steady room.
+
+![Figure 5](framework/figures/framework_lockin_stab_record_e2x2_balanced.png)
+
+*Figure 5. The 11.6 h record: each input's level relative to its mean, and their ratio, from the lock-in's readings at
+10 a second (`framework/gain_stability.md`, Figure 1).*
+
+![Figure 6](framework/figures/framework_lockin_stab_adev_e2x2_balanced.png)
+
+*Figure 6. The Allan deviation of the level (left) and of the phase (right) of both inputs, of the ratio and of the
+phase difference; below 1 s the lock-in's filter shapes the curves (`framework/gain_stability.md`, Figure 3).*
+
+## 5. The phase: picoseconds over seconds, no slip over hours, and a drift that follows the room
+
+For the phase, the same records give:
+
+- **Over seconds,** the microphone input's phase has an Allan deviation of 74 nrad at 0.8 s and 31 nrad at 11 s, which
+  a phase change $\delta\theta$ at the frequency $f$ turns into a delay $\delta t = \delta\theta / (2\pi f)$ of
+  $74 \times 10^{-9} / (2\pi \times 1000\ \text{Hz}) = 11.8$ ps and 4.9 ps (Figure 6, right). The line input's phase
+  has 128 and 140 nrad there, 20 and 22 ps, raised by two slow lines near 9 and 12 mHz of about 0.2 µrad that the line
+  input carries.
+- **Over hours,** the two phases moved together by 26.0 and 16.0 µrad peak to peak in 11.6 h. Their ratio is the ratio
+  of the two levels, as a small signal in quadrature added equally to both converters gives, not a delay. With the
+  temperature record, that quadrature signal follows the room with a lag of 26 minutes at $-2.9 \times 10^{-6}$ FS per
+  kelvin: $-10.7$ µrad/K on the line input and $-6.2$ µrad/K on the microphone input.
+- **One clock.** The phase never turned faster than 5.9 nrad/s, a frequency difference of $9 \times 10^{-13}$ between
+  output and input: they share one clock, as the lock-in's reference and the generator's tone must.
+- **No slip of the alignment.** A search for lasting steps found none in 11.6 h beyond 760 nrad on the line input,
+  about 0.1 ns of alignment.
+
+The Linux frame-drop study checked the same on the records it took while it hunted the E2x2's slips, with the same
+search for steps. On Linux the interface can insert two USB packets of silence into its playback, which moves the
+output-to-input alignment by 48 frames at 192 kHz and would step a 1 kHz phase by $-90°$
+(`framework/e2x2_frame_drops.md`, Section 1). Once the streams ran, they held: a record of 2.15 h in exclusive mode at
+192 kHz found no step beyond 1.03 µrad, an alignment held to
+$\Delta N = 1.03 \times 10^{-6} \times 192\,000 / (2\pi \times 1000) = 3.1 \times 10^{-5}$ frames, 0.16 ns (Figure 7);
+a record of 29 min with the playback started first, the start that stops the slips, found none beyond 0.70 µrad,
+0.11 ns. Without the playback started first, the slips come most often in the first minutes after the streams open
+and thin out after them, though openings of 1200 s still slipped late (`framework/e2x2_frame_drops.md`, Section 7); a
+long lock-in measurement on this interface under Linux should therefore start with the playback first.
+
+![Figure 7](framework/figures/framework_lockin_stab_phase_e2x2_192k.png)
+
+*Figure 7. The phase of two demodulators at 1 kHz and their difference over 7735 s on Linux, the E2x2 at 192 kHz in
+exclusive mode; no lasting step, where a slip of two USB packets would step the phase by $-90°$
+(`framework/e2x2_frame_drops.md`, Figure 1).*
+
+![Figure 8](framework/figures/framework_lockin_temp_xy_e2x2_temp.png)
+
+*Figure 8. Each quantity of the temperature record against the room's temperature: with the straight drift removed and
+the temperature lagged, both phases fall on one line (bottom row), while the levels follow it only in part
+(`framework/gain_stability.md`, Figure 8).*
+
+## 6. How the gain and the phase compare
+
+Expressed as the same fraction, a phase in radians against a level's relative change, the phase is the steadier by an
+order of magnitude at every time scale:
+
+*Table 5. Level (ppm) against phase (µrad, the same fraction), line and microphone input.*
+
+| Time scale | Level | Phase | Level over phase |
+|---|---|---|---|
+| Allan deviation at about 1 s | 1.09 and 1.26 ppm | 0.113 and 0.066 µrad (at 1.3 s) | 10 and 19 |
+| Peak to peak over 11.6 h | 983 and 1203 ppm | 26.0 and 16.0 µrad | 38 and 75 |
+| Temperature coefficient | $+265$ and $+180$ ppm/K | $-10.7$ and $-6.2$ µrad/K | 25 and 29 |
+
+The reasons differ. The level passes through the analog gain of each path, its resistors, amplifiers and the
+converter's reference, whose values flicker and follow the temperature. The phase is set by the sample clock, which
+output and input share, and by delays in the converters and filters that change far less; what moves it is a small
+signal in quadrature, not a change of delay. For a measurement, this means:
+
+- **A phase, or a delay, is the lock-in's most reliable reading on a sound card:** tens of nanoradians over seconds,
+  picoseconds of delay at 1 kHz, and a drift of about 10 µrad per kelvin.
+- **An absolute level is good to about 1 ppm over seconds but drifts by hundreds of ppm over hours,** by the room's
+  temperature and by the interface's own warming. A reference channel helps over minutes: the ratio of two inputs fed
+  the same signal cancelled 93 % of the shared drift over 3.7 h, while it doubles the short-term scatter, since the
+  two inputs' fast fluctuations are independent. A level measured against a recent reference reading, or referred to
+  the ratio of two inputs, is better than one read against a calibration hours old.
+- **The noise does not limit either over seconds** at a level near full scale: it leaves 0.1 ppm or less per reading
+  (Section 3), below the gain's flicker; at lower levels or shorter time constants the noise of Table 4 takes over.
+
+## 7. What these measurements do not cover
+
+- **One interface, and gain settings not all recorded.** The spectra name the gain settings of Section 2; the stability
+  records do not keep the knobs' positions or the output's level. Another interface, or another gain, gives another
+  floor and other drifts.
+- **The inputs' own distortion** against a strong interferer at another frequency was not measured; the loop's
+  harmonics of Section 2 include the output's.
+- **Long-term records of the microphone input's phase at the minimum gain, and records at references above 20 kHz,**
+  where the converter's noise rises, were not taken.
+
+## References
+
+- `framework/gain_stability.md`: the two lock-in records, the Allan and Hadamard deviations, the phase's lines, the
+  temperature fit; its own references cite W. J. Riley, *Handbook of Frequency Stability Analysis*, NIST Special
+  Publication 1065 (2008), https://tf.nist.gov/general/pdf/2220.pdf.
+- `framework/e2x2_frame_drops.md`, Sections 1, 3 and 7: the E2x2's playback slips on Linux and the records of 2.15 h
+  and 29 min.
+- `framework/framework_plan.md`, Section 22 and Eqs. 27 and 28 (the lock-in, its noise bandwidth and output noise),
+  Section 27.6 (the lock-in reads the raw samples, without the input filter), Section 63 (the flat-top windows),
+  Section 65.2 (the E2x2's loopback check at 48 and 192 kHz).
+- `framework/interfaces.md`, Section 10: the scaling of the spectrum's values.
+- `manual/ch22_lockin.md`: the lock-in's noise on the page's scale.
+- G. Heinzel, A. Rüdiger and R. Schilling, "Spectrum and spectral density estimation by the Discrete Fourier transform
+  (DFT), including a comprehensive list of window functions and some new flat-top windows", Max-Planck-Institut für
+  Gravitationsphysik, 2002, Section D.2 (HFT144D: 7 terms, a noise bandwidth of 4.5386 bins),
+  hdl:11858/00-001M-0000-0013-557A-5.
+- `scripts_archive/lockin_dynamic_range.py`: Tables 2 to 4 from the four spectra of Section 2.
