@@ -1,0 +1,126 @@
+# The checks that need no sound card, on GitHub's hosted runners when started by hand (framework_plan.md, Section 184;
+# BUILDING.md, "Notes for a build server" and "Checks that need no sound card"). build.ps1 -RunChecks on Windows Server
+# 2025 and ./build.sh --run-checks on Ubuntu 24.04 build the engine, the gateway and their checks, and run the engine's
+# diagnostics, the gateway's check programs and the page checks with Node.js 24; each exits with 1 when a build or a
+# check fails. The Python checks and the checks that need a sound card are left out. The static libraries come from the
+# caches that the packages' workflow keeps, with the same keys, and are built here when a cache has none.
+name: Checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux_arm64:
+        description: "Also build and check on 64-bit ARM Linux, where the NEON code runs"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows checks
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Check out the commit with its whole history
+        uses: actions/checkout@v7
+        with:
+          # the gateway names its build by the count of commits (framework_plan.md, Section 38.12)
+          fetch-depth: 0
+          filter: blob:none
+      - name: Set up Node.js 24 for the page checks
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Restore the static libraries
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/soundcard-deps/install
+            ~/soundcard-deps/esbuild
+          key: >-
+            deps-windows-${{ runner.arch }}-${{ hashFiles('packaging/build_deps_windows.cmd',
+            'packaging/scrub_build_settings.cmake', 'packaging/fftw_version.cmake', 'packaging/minify_web.cmake') }}
+      - name: Build the static libraries when the cache has none
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: cmd
+        run: packaging\build_deps_windows.cmd
+      - name: Build and run the checks
+        shell: pwsh
+        run: .\build.ps1 -RunChecks
+      - name: Collect build-info.txt
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force info | Out-Null
+          foreach ($p in "engine", "gateway") {
+            $f = Join-Path $env:LOCALAPPDATA "soundcard-$p-build\msvc-release\build-info.txt"
+            if (Test-Path $f) { Copy-Item $f "info\$p-build-info.txt" }
+          }
+      - name: Keep build-info.txt with the run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-info-windows-x64
+          path: info/
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux checks (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.linux_arm64 && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Check out the commit with its whole history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Install the development files the build takes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libavahi-client-dev
+      - name: Set up Node.js 24 for the page checks
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Restore the static libraries
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/soundcard-deps/install
+            ~/soundcard-deps/esbuild
+          key: >-
+            deps-linux-${{ runner.arch }}-${{ hashFiles('packaging/build_deps_linux.sh',
+            'packaging/scrub_build_settings.cmake', 'packaging/fftw_version.cmake', 'packaging/fftw_neon.cmake',
+            'packaging/minify_web.cmake') }}
+      - name: Build the static libraries when the cache has none
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: sh packaging/build_deps_linux.sh
+      - name: Build and run the checks
+        run: ./build.sh --run-checks
+      - name: Collect build-info.txt
+        if: always()
+        run: |
+          mkdir -p info
+          for p in engine gateway; do
+            f=~/soundcard-$p-build/linux-release/build-info.txt
+            if [ -f "$f" ]; then cp "$f" "info/$p-build-info.txt"; fi
+          done
+      - name: Keep build-info.txt with the run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-info-linux-${{ runner.arch }}
+          path: info/
+          if-no-files-found: ignore

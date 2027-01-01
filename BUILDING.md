@@ -761,9 +761,12 @@ mapped) and the gateway's connections. A leak is a steady rise in one of them, n
 
 ## Notes for a build server
 
-- A workflow can build both packages on every tagged commit, run the checks that need no sound card on both systems,
-  and attach the two archives to a release (framework_plan.md, Section 38.7). Hosted build computers have no audio
-  device, so the live checks and the package checks stay manual.
+- Two workflows do this on GitHub's hosted runners, each started by hand from the repository's Actions page
+  (framework_plan.md, Section 184.7). `.github/workflows/packages.yml` builds the Windows zip, the Linux archive and,
+  with the signing key in the repository's secret `ANDROID_KEYSTORE_B64`, the Android APK, with the scripts below,
+  and publishes them as a release when given a tag; `.github/workflows/checks.yml` runs `build.ps1 -RunChecks` and
+  `./build.sh --run-checks`. Hosted build computers have no audio device, so the live checks and the package checks
+  stay manual.
 - On Windows the build steps need Visual Studio's compiler environment (`vcvars64.bat`, or a step that sets it up);
   CMake and Ninja come with Visual Studio. `build.ps1` sets it up itself, so a workflow step can be
   `.\build.ps1 -RunChecks` on Windows and `./build.sh --run-checks` on Linux; each exits with 1 on a failed build or

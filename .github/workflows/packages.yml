@@ -1,0 +1,234 @@
+# The packages for distribution, built on GitHub's hosted runners when started by hand (framework_plan.md, Section 184;
+# BUILDING.md, "A package to redistribute" and "A build for Android phones"). Each job runs the repository's own
+# script, as the build computers do: packaging\build_package_windows.cmd on Windows Server 2025, build_package_linux.sh
+# on Ubuntu 24.04 (so the Linux package runs on systems whose glibc is 2.39 or newer), and android/build_apk.sh --build
+# --release on Ubuntu 24.04 with the NDK that the Android build takes. The static libraries and esbuild are kept between
+# runs in caches keyed by the scripts that make them. Without a tag the files stay with the run as its artifacts; with
+# one, they are published as a release of the commit built, as a draft unless asked otherwise.
+name: Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to publish, for example v2060; empty keeps the files with the run only"
+        type: string
+        required: false
+        default: ""
+      draft:
+        description: "Publish the release as a draft, to be released by hand on GitHub's page"
+        type: boolean
+        default: true
+      linux_arm64:
+        description: "Also build the Linux package for 64-bit ARM (never built on an ARM processor before)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows package
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Check out the commit with its whole history
+        uses: actions/checkout@v7
+        with:
+          # the build number is the count of commits in the history (framework_plan.md, Section 38.12); the files of
+          # older commits are left out
+          fetch-depth: 0
+          filter: blob:none
+      - name: Restore the static libraries and esbuild
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/soundcard-deps/install
+            ~/soundcard-deps/esbuild
+          key: >-
+            deps-windows-${{ runner.arch }}-${{ hashFiles('packaging/build_deps_windows.cmd',
+            'packaging/scrub_build_settings.cmake', 'packaging/fftw_version.cmake', 'packaging/minify_web.cmake') }}
+      - name: Build the package (the libraries first when the cache has none)
+        shell: cmd
+        run: packaging\build_package_windows.cmd
+      - name: Collect the package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "$env:USERPROFILE\soundcard-package-build\windows\soundcardlab-*-windows-x64.zip" dist\
+          Get-ChildItem dist
+      - name: Keep the package with the run
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-windows-x64
+          path: dist/
+          if-no-files-found: error
+
+  linux:
+    name: Linux package (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.linux_arm64 && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    # the ARM package is built here for the first time (framework_plan.md, Section 158.10): its failure does not stop
+    # the release of the others
+    continue-on-error: ${{ matrix.runner == 'ubuntu-24.04-arm' }}
+    timeout-minutes: 90
+    steps:
+      - name: Check out the commit with its whole history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Install the development files the build takes
+        # the image has GCC 13, CMake 3.31 and Ninja; ALSA for the engine, Avahi for the gateway's announcement
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libavahi-client-dev
+      - name: Restore the static libraries and esbuild
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/soundcard-deps/install
+            ~/soundcard-deps/esbuild
+          key: >-
+            deps-linux-${{ runner.arch }}-${{ hashFiles('packaging/build_deps_linux.sh',
+            'packaging/scrub_build_settings.cmake', 'packaging/fftw_version.cmake', 'packaging/fftw_neon.cmake',
+            'packaging/minify_web.cmake') }}
+      - name: Build the package (the libraries first when the cache has none)
+        run: sh packaging/build_package_linux.sh
+      - name: Collect the package
+        run: |
+          mkdir -p dist
+          cp ~/soundcard-package-build/linux/soundcardlab-*-linux-*.tar.gz dist/
+          ls -l dist
+      - name: Keep the package with the run
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-linux-${{ runner.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # the NDK the Android build takes (BUILDING.md, "A build for Android phones"); the image's default is NDK 27
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/30.0.16248370
+    steps:
+      - name: Check out the commit with its whole history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Take the signing key from the repository's secrets
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            msg="The secret ANDROID_KEYSTORE_B64 is not set, so no APK is built: an APK signed with another key does"
+            msg="$msg not install over the app (BUILDING.md, step 4 of setting up the build computer). Add the"
+            msg="$msg keystore, base64-encoded, under the repository's Settings, Secrets and variables, Actions."
+            echo "::warning title=No APK::$msg"
+            echo "have=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/app.keystore"
+            echo "have=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the NDK, installing it when the image lacks it
+        if: steps.key.outputs.have == 'true'
+        run: |
+          if [ ! -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"
+          fi
+          ls "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      - name: Restore HDF5 for the phone and esbuild
+        if: steps.key.outputs.have == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/soundcard-deps/install-android
+            ~/soundcard-deps/esbuild
+          key: >-
+            deps-android-ndk30.0.16248370-${{ hashFiles('packaging/build_deps_android.sh',
+            'packaging/scrub_build_settings.cmake', 'packaging/minify_web.cmake') }}
+      - name: Build HDF5 for the phone when the cache has none
+        if: steps.key.outputs.have == 'true'
+        run: |
+          if [ ! -f ~/soundcard-deps/install-android/hdf5/cmake/hdf5-config.cmake ]; then
+            sh packaging/build_deps_android.sh
+          fi
+      - name: Build the programs' libraries and the APK
+        if: steps.key.outputs.have == 'true'
+        run: sh android/build_apk.sh --build --release --keystore "$RUNNER_TEMP/app.keystore"
+      - name: Collect the APK, named as the packages are
+        if: steps.key.outputs.have == 'true'
+        run: |
+          n=$(git rev-list --count HEAD)
+          c=$(git rev-parse --short=8 HEAD)
+          mkdir -p dist symbols
+          cp ~/soundcard-app-build/soundcardlab.apk "dist/soundcardlab-$n-$c-android-arm64.apk"
+          cp -r ~/soundcard-app-build/soundcardlab.symbols "symbols/soundcardlab-$n-$c-android-arm64.symbols"
+          ls -l dist
+      - name: Keep the APK with the run
+        if: steps.key.outputs.have == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-android-arm64
+          path: dist/
+          if-no-files-found: error
+      - name: Keep the libraries' symbols with the run, not in the release
+        if: steps.key.outputs.have == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: symbols-android-arm64
+          path: symbols/
+          if-no-files-found: error
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/app.keystore"
+
+  release:
+    name: Release ${{ inputs.tag }}
+    if: inputs.tag != ''
+    needs: [windows, linux, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the packages of the jobs above
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          ls -l dist
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error title=Tag taken::The tag $TAG exists already; start the workflow again with a new tag."
+            exit 1
+          fi
+          draft=""
+          if [ "$DRAFT" = "true" ]; then draft="--draft"; fi
+          {
+            echo "The Windows zip, the Linux archive and, where the signing key was set, the Android APK of commit"
+            echo "$GITHUB_SHA, built by the repository's package scripts. Unpacked anywhere, the Windows zip starts by"
+            echo "double-clicking soundcardlab.exe and the Linux archive with ./soundcardlab; each archive's README.txt"
+            echo "and licenses folder give its licences."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $draft \
+            --title "soundcardlab $TAG" --notes-file "$RUNNER_TEMP/notes.md"
