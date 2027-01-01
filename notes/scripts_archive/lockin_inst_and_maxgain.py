@@ -50,7 +50,7 @@ MAINS = 60.0  # Hz, the mains here: the INST loop carries lines at its odd multi
 # The bands of the dynamic range at the highest gain: the audio band and its decades, as in Table 2 of the note; the
 # bands above 20 kHz are left out, since at this gain the inputs are 3 dB down near 20 kHz.
 BANDS_MAXGAIN = [b for b in BANDS if b[2] <= 20000]
-TEST_LEVEL = -4.0  # dBFS: the nominal test level of the low-gain spectra, for the ranges referred to it
+TEST_LEVEL = -4.0  # dBFS: the test level of the ranges at the highest gain, as at the low gains (the user's choice)
 
 
 def mains_lobes(n, df):
@@ -201,23 +201,26 @@ def maxgain(paths):
         n_fs = band_noise(f, short, enbw, none, 1000.0, 20000.0)
         print(f"    1 to 20 kHz: {n_fs:.1f} dBFS; referred to the input {math.sqrt(v2) * 1e6:.3f} uV rms")
         d1k = density(f, short, enbw, df, none, 1000.0)
-        print(f"    range below the 5 mVpp tone in 1 Hz near 1 kHz: {e1k - d1k:.1f} dB")
-        # The dynamic range at this gain, as Tables 2 and 4 of the note give it at the low gains: the test level is the
-        # 5 mVpp tone's level near 1 kHz, the largest level measured at this gain (the note measures ranges below the
-        # level it tested, not below full scale, where the path may clip or distort first).
-        shift = TEST_LEVEL - e1k
-        print(f"  dynamic range below the 5 mVpp tone ({e1k:.2f} dBFS); in brackets, referred to a {TEST_LEVEL:g} dBFS "
-              f"test level as at the low gains, {shift:+.2f} dB, not measured at this gain")
+        # The dynamic range at this gain, as Tables 2 and 4 of the note give it at the low gains, below a fixed test
+        # level of TEST_LEVEL dBFS (the user's choice: "take still a fixed estimated lvl", "use -4dBFS to be
+        # consistent"). The 5 mVpp tone's level near 1 kHz is an arbitrary value, set by the generator's setting, not a
+        # test level; at this gain the clean top was not measured.
+        print(f"  dynamic range below a fixed test level of {TEST_LEVEL:g} dBFS "
+              f"(the 5 mVpp tone reached {e1k:.2f} dBFS)")
+        print(f"    in 1 Hz near 1 kHz: noise {d1k:.1f} dBFS, range {TEST_LEVEL - d1k:.1f} dB")
         for bname, lo, hi in BANDS_MAXGAIN:
             n = band_noise(f, short, enbw, none, lo, hi)
-            print(f"    {bname:<18} noise {n:7.1f} dBFS, range {e1k - n:6.1f} dB  [{TEST_LEVEL - n:6.1f} dB]")
+            print(f"    {bname:<18} noise {n:7.1f} dBFS, range {TEST_LEVEL - n:6.1f} dB")
         en1k = k1k / math.sqrt(2) * 10 ** (d1k / 20)  # V/sqrt(Hz), Eq. 3 of the note near 1 kHz
         for lname, b in LOCKIN_B:
             n = d1k + 10 * math.log10(b)
             # The smallest signal in volts whose rms equals the noise in B: e_n sqrt(B), the noise of Eq. (1) of the
             # note in volts (the rms of one of X and Y).
-            print(f"    at 1 kHz in {b:.4g} Hz ({lname}): noise {n:.1f} dBFS, range {e1k - n:.1f} dB "
-                  f"[{TEST_LEVEL - n:.1f} dB]; the noise in volts {en1k * math.sqrt(b) * 1e9:.3f} nV rms")
+            print(f"    at 1 kHz in {b:.4g} Hz ({lname}): noise {n:.1f} dBFS, range {TEST_LEVEL - n:.1f} dB; "
+                  f"the noise in volts {en1k * math.sqrt(b) * 1e9:.3f} nV rms")
+        v_t = k1k / math.sqrt(2) * 10 ** (TEST_LEVEL / 20)
+        print(f"    the test level in volts: {v_t * 1e3:.4f} mV rms, {v_t * 2 * math.sqrt(2) * 1e3:.3f} mVpp "
+              f"(the 5 mVpp tone scaled by {TEST_LEVEL - e1k:+.2f} dB: {5 * 10 ** ((TEST_LEVEL - e1k) / 20):.3f} mVpp)")
         print(f"    the 5 mVpp tone's rms: {A_PEAK / math.sqrt(2) * 1e3:.4f} mV")
         results[name] = (f, env, short, crop, enbw, df)
     # The line input in volts at the low gain of the note's Section 2, for comparison: the generator's 5 Vpp (the user's
