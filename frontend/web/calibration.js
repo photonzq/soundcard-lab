@@ -1056,6 +1056,13 @@ $("delete").addEventListener("click", () => {
     if (n && confirm(`Delete the calibration ${n}? Its file in the data folder is removed.`))
         send({action: "file", op: "delete", name: n});
 });
+// No calibration (plan Section 29.10): the empty calibration in force, also after a restart; the files stay.
+$("clear").addEventListener("click", () => {
+    if (unsaved() &&
+        !confirm(`Put no calibration in force? The changes in ${unsavedName()} that no file holds are lost.`)) return;
+    if (!send({action: "file", op: "clear"})) return;
+    FILE_FIELDS.forEach(id => forget($(id)));  // the empty calibration's name, note and instruments replace them
+});
 $("files").addEventListener("change", filesTitle);
 $("fcal").addEventListener("change", () => {
     const freq = fcalChecked("file");

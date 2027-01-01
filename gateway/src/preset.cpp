@@ -852,6 +852,16 @@ private:
         if (!c) return;
         Out m("calibration");
         jset_str(m.d, m.o, "action", "file");
+        if (yyjson_is_str(c) && yyjson_get_len(c) == 0) {
+            // an empty name: no calibration, as the Calibration page's No calibration (plan Section 29.10)
+            jset_str(m.d, m.o, "op", "clear");
+            send(m.d, m.o);
+            State st;
+            if (str(st("/calibration/message")).rfind("no calibration in force", 0) != 0)
+                skip("paths", "the calibration was not cleared: " + str(st("/calibration/message")));
+            else add("paths", "set", "Paths: no calibration");
+            return;
+        }
         jset_str(m.d, m.o, "op", "load");
         jset_str(m.d, m.o, "name", str(c));
         send(m.d, m.o);

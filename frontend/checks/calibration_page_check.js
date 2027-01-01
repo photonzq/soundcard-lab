@@ -1053,6 +1053,26 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     deliver(state(CAL));
     check("CAL-24: files again: Load and Delete enabled (1 = yes)",
           !getById("cal-load").disabled && !getById("cal-delete").disabled ? 1 : 0, 1, 0);
+    // No calibration (plan Section 29.10): the file operation clear, asked first only while work no file holds would be
+    // lost; the note typed above is such work until the button forgets it
+    page.confirms.length = 0;
+    page.answer = false;
+    n0 = page.sent.length;
+    getById("cal-clear").fire("click");
+    check(`No calibration, the note unsaved, declined: asks and sends nothing ("${page.confirms[0]}") (1 = yes)`,
+          page.confirms.length === 1 && page.sent.length === n0 &&
+          page.confirms[0] === "Put no calibration in force? The changes in the calibration bench that no file holds are lost." ? 1 : 0,
+          1, 0);
+    page.answer = true;
+    getById("cal-clear").fire("click");
+    check(`  accepted: sends the operation clear (${JSON.stringify(last())}) (1 = yes)`,
+          page.sent.length === n0 + 1 && last().action === "file" && last().op === "clear" ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+    page.confirms.length = 0;
+    n0 = page.sent.length;
+    getById("cal-clear").fire("click");
+    check("No calibration, nothing unsaved: asks nothing and is sent (questions x 10 + messages)",
+          page.confirms.length * 10 + (page.sent.length - n0), 1, 0);
     // CAL-25: the devices the calibration was made with, and a table without a stream
     const devs = {input: {id: "a", name: "Mic (USB)", rate: 48000}, output: {id: "b", name: "Speakers (USB)", rate: 48000}};
     deliver(state(Object.assign({}, CAL, {devices: devs})));

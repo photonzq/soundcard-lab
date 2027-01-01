@@ -120,7 +120,7 @@
     </section>
     <aside>
         <section class="panel">
-            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it, with its Name, Instruments and Note, to the data folder's calibration folder; Load puts the one chosen in the list in force, Delete removes it, and New starts an empty one. Its factors (V/FS) and full-scale levels (dBV, dB SPL) hold at the Calibration frequency (Hz), 20 to 20000 Hz, at which the tones are played and read and the curves are normalised to 0 dB. Each part exports and imports as CSV: Save CSV gives the outputs' and the inputs' factors and the sound-pressure levels, Import CSV reads Factors (V/FS) or Sound pressure (dB SPL), and each curve has Save CSV on its row. Made with names the input, the output and the sample rate of the calibration's latest measurement. New, Load and removing a curve (×) ask first while the calibration in force has changes that no file holds, shown as not saved: press Save.</span></h2>
+            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it, with its Name, Instruments and Note, to the data folder's calibration folder; Load puts the one chosen in the list in force and Delete removes it. New starts an empty one to be saved, until the next start, which loads the file last saved or loaded; No calibration puts none in force, also after a restart, and leaves the files as they are. Its factors (V/FS) and full-scale levels (dBV, dB SPL) hold at the Calibration frequency (Hz), 20 to 20000 Hz, at which the tones are played and read and the curves are normalised to 0 dB. Each part exports and imports as CSV: Save CSV gives the outputs' and the inputs' factors and the sound-pressure levels, Import CSV reads Factors (V/FS) or Sound pressure (dB SPL), and each curve has Save CSV on its row. Made with names the input, the output and the sample rate of the calibration's latest measurement. New, No calibration, Load and removing a curve (×) ask first while the calibration in force has changes that no file holds, shown as not saved: press Save.</span></h2>
             <div class="form">
                 <label for="cal-name">Name</label>
                 <input id="cal-name" type="text" maxlength="60">
@@ -140,6 +140,7 @@
                 <select id="cal-files" aria-label="Saved calibrations"></select>
                 <button id="cal-load" type="button">Load</button>
                 <button id="cal-delete" type="button">Delete</button>
+                <button id="cal-clear" type="button">No calibration</button>
             </div>
             <p id="cal-made" class="small msg-line">Made with: -</p>
             <p class="small">Save CSV: <a href="/calibration/outputs.csv">outputs</a>, <a href="/calibration/inputs.csv">inputs</a>,

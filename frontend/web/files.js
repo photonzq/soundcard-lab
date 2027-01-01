@@ -585,7 +585,8 @@ function onFolderClick(ev) {
     }
     if (b.dataset.act === "delete_cal") {
         const force = b.dataset.force === "1" ?
-            " It is the calibration in force: it stays in force, marked not saved, until another is loaded." : "";
+            " It is the calibration in force: it stays in force, marked not saved, until another is loaded or No " +
+            "calibration is pressed on the Calibration page." : "";
         if (!confirm(`Delete the calibration ${b.dataset.name} from the disk? This cannot be undone.${force}`)) return;
         folderDismissed = null;
         if (send({type: "calibration", action: "file", op: "delete", name: b.dataset.name}, "folder"))

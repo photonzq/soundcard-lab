@@ -6840,7 +6840,7 @@ field and what it keeps on Save, and the rules for a later version.
 | `curve_settings` | `input`, `range_rule`, `boost_limit_db`, `clear` | Sets the rule and the limit, or removes the curve |
 | `compensation` | `on`, `tolerance_db`, `mode` (`gain`, `gain_phase` or `phase`), `phase_tolerance_deg` (0.05 to 45), `phase_ref` (`linear`, `match` or `linear_match`), `phase_ref_channel` | Designs and loads the equalisers (with optional Stage 2 all-pass phase compensation, relative channel matching, or shared linear-phase channel matching), or removes them |
 | `import_csv` | `part`, `text` | Reads factors or SPL offsets |
-| `file` | `op` (`new`, `save`, `load`, `delete`), `name`, `note`, `f_cal_hz`, `instruments` | Keeps the calibration files |
+| `file` | `op` (`new`, `save`, `load`, `delete`, `clear`), `name`, `note`, `f_cal_hz`, `instruments` | Keeps the calibration files. `clear` removes `calibration/current.txt` first, refused with "could not remove calibration/current.txt: " and the reason when it cannot, changing nothing, then puts an empty calibration in force as `new` does, the calibration frequency kept, and replies "no calibration in force": no calibration, also at the next start (plan Section 29.10) |
 
 Each action belongs to a panel of the Calibration page and is answered in that panel's reply: `tone` and `set_output` in
 `outputs`, `read` and `set_input` in `inputs`, `set_spl` and `set_sensitivity` in `spl`, `curve_from_fra`, `curve_csv`
@@ -6940,10 +6940,10 @@ in its title, a curve's cell its kind and range with the rest in its title, and 
 `/calibration/curve-<input>.csv`. The volume panel shows the present volume, "Calibrated at: …" always (caution colour
 while they differ) and the warning, one line each. The compensation line is empty while off, "Loaded on inputs 1 and 2",
 and "Input n: curve, no equaliser loaded" in the caution colour. The file panel shows "not saved: press Save" while
-`unsaved` or a file field is typed and not saved, asks before New, Load and a curve's × (titled "Remove input n's
-curve") only then, says in Delete's question that the file is removed, disables Load and Delete without files, and shows
-"Made with: <input>, <output>, 48 kHz" from `devices`. A table without a stream says "No input stream." or "No output
-stream.". The import option reads "Sound pressure (dB SPL)".
+`unsaved` or a file field is typed and not saved, asks before New, No calibration, Load and a curve's × (titled "Remove
+input n's curve") only then, says in Delete's question that the file is removed, disables Load and Delete without files,
+and shows "Made with: <input>, <output>, 48 kHz" from `devices`. A table without a stream says "No input stream." or "No
+output stream.". The import option reads "Sound pressure (dB SPL)".
 
 Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
 kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one

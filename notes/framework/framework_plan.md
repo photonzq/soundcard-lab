@@ -4522,6 +4522,52 @@ does and the ways to give a clear way back; none is chosen.
 "until another is loaded", and calibration_file_format.md, Section 4.1, and the `file` row of interfaces.md, Section
 22.4, describe what `current.txt` holds after it.
 
+### 29.10 No calibration, as built: a button beside Load and Delete, the file operation clear, and an empty name in a preset
+
+The user chose case B of 29.9: a button of its own, No calibration, that puts no calibration in force and keeps it so
+after a restart, while New stays as it was, for starting a calibration that is to be saved. This subsection records what
+was built and how it was checked.
+
+**The gateway.** The `file` operation `clear` (`do_file` in `gateway/src/calibration.cpp`) first removes
+`calibration/current.txt`, the name that `load_current_file` reads at the next start. When the file cannot be removed,
+the operation is refused with "could not remove calibration/current.txt: " and the system's reason, and nothing changes,
+so that the page never shows no calibration while the next start would bring the old one back. Then it puts New's empty
+calibration in force, with the calibration frequency kept, drops the equalisers and loads the input filters again
+without them, and replies "no calibration in force" on the file panel's line. Nothing is left unsaved afterwards, and
+the files on the disk stay as they were. A second press, with no `current.txt` left, does the same and is not refused.
+The refusal of an unknown operation now names `clear` among the operations.
+
+**The Calibration page.** The file panel has the button No calibration after Delete. In the side panel, about 300 px
+wide, it takes a line of its own under the list of saved calibrations, at windows of 1600 and 1100 px alike (rendered in
+a headless Edge with a stand-in state, `calibration_clear/cal_file_panel_shots.py`). It asks "Put no calibration in
+force? The changes in the calibration NAME that no file holds are lost." only while such changes exist, as New does
+(CAL-24), and then sends the operation; the Name, Note and Instruments fields take the empty calibration's. The file
+panel's information now says that New starts an empty calibration to be saved, until the next start, which loads the
+file last saved or loaded, and that No calibration puts none in force, also after a restart, and leaves the files as
+they are.
+
+**The Files page.** Its question before deleting the file in force, and its information on the calibrations, now say
+that the calibration stays in force, marked not saved, until another is loaded or No calibration is pressed on the
+Calibration page.
+
+**Presets and the remote interface.** A preset's `paths.calibration` given as an empty text sends `clear`, and the
+preset's report says "Paths: no calibration"; any other refusal is reported as "the calibration was not cleared:" with
+the gateway's reason (preset_file_format.md, Table 3). The program writes no paths section when it saves a preset, so
+only a preset written by hand asks for it. The remote interface passes the operation as it passes every other
+`calibration` message.
+
+**Checks.** `gateway/checks/calibration_check.cpp` gained 17 checks: `current.txt` there before the press, the file
+panel's reply, no input factor, no curve, no equaliser sections, `current.txt` removed, the file kept, nothing unsaved,
+no name, no file marked in force in the listing, a second press accepted, and the file loaded again afterwards with
+`current.txt` written again; its two refusals of an unknown operation name `clear`. It passes 631 checks with none
+failed. `gateway/checks/preset_check.cpp` gained 3 checks in a calibration folder of its own, so that no real
+`current.txt` is touched: the report's line, `current.txt` removed, and the gateway's reply; it passes 186 with none
+failed. `main_check` passes 1077. `frontend/checks/calibration_page_check.js` gained 3 checks (asked and declined while
+a typed note is unsaved, sent when accepted, nothing asked when nothing is unsaved), and `files_page_check.js` checks
+the new question; all 36 page checks pass. The gateway's checks were built with MSVC without a warning. Not tried: a
+restart of the gateway after No calibration on the computer in use, and the live end-to-end check of the Calibration
+page.
+
 ## 30. Playing the processed input on an output
 
 The engine cannot yet play what it records. Every source of the generator (Table 25) is a function of the output

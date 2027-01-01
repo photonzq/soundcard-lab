@@ -781,7 +781,7 @@ int main() {
             {R"({"type":"calibration","action":"file","op":"delete"})", "file", "refused: choose a saved calibration",
              "null"},
             {R"({"type":"calibration","action":"file","op":"rename"})", "file",
-             "refused: the file operation must be new, save, load, delete or settings", "null"},
+             "refused: the file operation must be new, save, load, delete, clear or settings", "null"},
         };
         for (const Refusal& r : refusals) {
             handle_cal(r.request);
@@ -793,7 +793,7 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"nonsense"})");
         check_str("an action no panel sends: calibration.message", cal_message(), "refused: unknown action 'nonsense'");
         check_panel("an action no panel sends: the file panel's reply kept", "file",
-                    "refused: the file operation must be new, save, load, delete or settings", "error", "null");
+                    "refused: the file operation must be new, save, load, delete, clear or settings", "error", "null");
         check_panel("an action no panel sends: the spl panel's reply kept", "spl",
                     "refused: input 1: needs the input's factor K first", "error", "0");
     }
@@ -1012,6 +1012,37 @@ int main() {
         check_str("CAL-24: a calibration loaded has nothing unsaved", cal_state_text("unsaved"), "false");
         check_str("CAL-15: a file loaded, its equaliser with it, leaves filter.message as it was", filter_message(),
                   filter_before);
+        // No calibration (plan Section 29.10): New's empty calibration, current.txt removed so that the next start
+        // loads none, the file kept; then the file loaded again for the checks that follow
+        const fs::path cur_txt = tmp_dir / "calibration" / "current.txt";
+        check_bool("before No calibration: current.txt is there", fs::exists(cur_txt), true);
+        handle_cal(R"({"type":"calibration","action":"file","op":"clear"})");
+        check_panel("No calibration", "file", "no calibration in force", "ok", "null");
+        check_bool("No calibration: no K_in", cal_k("input", 1, &tmpk), false);
+        check_bool("No calibration: no curve on input 2", cal_csv_part("curve-1", &csv_c1), false);
+        std::vector<FilterRow> eqr3;
+        cal_eq_rows(1, &eqr3);
+        check_num("No calibration: input 2's equaliser biquads", static_cast<double>(eqr3.size()), 0.0, 0.0);
+        check_bool("No calibration: current.txt removed", fs::exists(cur_txt), false);
+        check_bool("No calibration: the file kept", fs::exists(tmp_dir / "calibration" / "bench state 1.json"), true);
+        check_str("No calibration: nothing unsaved", cal_state_text("unsaved"), "false");
+        check_str("No calibration: no name", cal_state_text("name"), "");
+        {
+            yyjson_mut_doc* ld = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* arr = yyjson_mut_arr(ld);
+            cal_files_listing(ld, arr);
+            const std::string listing = json_text(ld, arr);
+            yyjson_mut_doc_free(ld);
+            check_bool("No calibration: the listing marks no file in force",
+                       listing.find("\"in_force\":true") == std::string::npos &&
+                           listing.find("\"in_force\":false") != std::string::npos,
+                       true);
+        }
+        handle_cal(R"({"type":"calibration","action":"file","op":"clear"})");
+        check_panel("No calibration without current.txt", "file", "no calibration in force", "ok", "null");
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"bench state 1"})");
+        check_bool("loaded again after No calibration: K_in", cal_k("input", 1, &tmpk), true);
+        check_bool("  current.txt written again", fs::exists(cur_txt), true);
         handle_cal(R"({"type":"calibration","action":"curve_settings","input":1,"clear":true})");
         check_panel("a curve removed", "curves", "input 2: curve removed", "ok", "1");
         check_str("CAL-24: a curve removed is unsaved", cal_state_text("unsaved"), "true");

@@ -20,6 +20,7 @@
 #include "gw.h"
 #include "json.h"
 #include "modules.h"
+#include "calibration.h"
 #include "preset.h"
 
 namespace {
@@ -1051,6 +1052,29 @@ void check_sources_start() {
     G->engine.reset();
 }
 
+// An empty calibration in a preset's paths: no calibration, as the Calibration page's No calibration (plan Section
+// 29.10). The calibration folder is a temporary one for this check, so that no real current.txt is touched.
+void check_no_calibration() {
+    std::printf("an empty calibration in the paths: no calibration (plan Section 29.10)\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "scm_preset_cal_check";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    calibration_set_folder_for_check(fs_text(dir));
+    {
+        std::ofstream os(dir / "current.txt", std::ios::binary);
+        os << "bench";
+    }
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "paths":{"calibration":""}}})");
+    report(has_line(lines, "set", "Paths: no calibration"), "an empty calibration: no calibration (1 = said so)",
+           has_line(lines, "set", "Paths: no calibration") ? "1" : "0", "1");
+    report(!std::filesystem::exists(dir / "current.txt"), "  current.txt removed (1 = yes)",
+           std::filesystem::exists(dir / "current.txt") ? "0" : "1", "1");
+    check_text("  the calibration's message", field("/calibration/message"), "\"no calibration in force\"");
+    calibration_set_folder_for_check("");
+    std::filesystem::remove_all(dir, ec);
+}
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -1074,6 +1098,7 @@ int main() {
     check_nesting_limit();
     check_bounded_work();
     check_preset_size();
+    check_no_calibration();
     check_exception_boundary();
     check_sources_start();
     gw_unlock();

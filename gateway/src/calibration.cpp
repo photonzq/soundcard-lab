@@ -2110,6 +2110,22 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         *say_out = "a new calibration";
         return true;
     }
+    if (op == "clear") {
+        // No calibration (plan Section 29.10): current.txt, which load_current_file reads at the next start, removed
+        // first, so that a file that cannot be removed changes nothing; then New's empty calibration, the calibration
+        // frequency kept; the files stay on the disk
+        std::error_code ec;
+        fs::remove(cal_folder() / "current.txt", ec);
+        if (ec) {
+            *err = "could not remove calibration/current.txt: " + ec.message();
+            return false;
+        }
+        g_cal = make_new_file("", g_cal.f_cal_hz);
+        g_eq.clear();
+        reload_all_filters();
+        *say_out = "no calibration in force";
+        return true;
+    }
     if (op == "save") {
         if (mhas(m, "note")) g_cal.note = utf8_prefix(mstr(m, "note", ""), 2000);
         if (mhas(m, "instruments")) g_cal.instruments = utf8_prefix(mstr(m, "instruments", ""), 2000);
@@ -2184,7 +2200,7 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         *say_out = "settings kept (save to write the file)";
         return true;
     }
-    *err = "the file operation must be new, save, load, delete or settings";
+    *err = "the file operation must be new, save, load, delete, clear or settings";
     return false;
 }
 
@@ -3362,7 +3378,7 @@ bool calibration_handle(const char* kind, const Msg* m) {
     g_message = say_out;  // the last reply of any panel (calibration.message), also of an action no panel sends
     if (level != std::string("error")) {  // what changed the calibration in force, or wrote or replaced it (CAL-24)
         const std::string op = action == "file" ? mstr(m, "op", "") : "";
-        if (op == "new" || op == "save" || op == "load") g_unsaved = false;
+        if (op == "new" || op == "save" || op == "load" || op == "clear") g_unsaved = false;
         else if (op == "delete") g_unsaved = g_unsaved || mstr(m, "name", "") == g_cal.name;
         else if (action != "tone" && action != "read" && action != "file" && action != "curve_preview")
             g_unsaved = true;  // a preview changes nothing

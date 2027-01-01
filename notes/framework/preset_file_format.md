@@ -193,7 +193,7 @@ hand. Table 3 lists its members. Each is optional; the section loads only when P
 | Member | Value | What it sets | Looked up |
 |---|---|---|---|
 | `data_folder` | Text: a folder (Section 5.2) | The data folder, as the Record panel's folder field sets it | As given |
-| `calibration` | Text: a calibration's name, without `.json` | The Calibration page's calibration in force, as its Load does | `calibration/NAME.json` in the data folder |
+| `calibration` | Text: a calibration's name, without `.json`, or empty | The Calibration page's calibration in force, as its Load does; an empty text puts none in force, as its No calibration does, and the report says "Paths: no calibration" (framework_plan.md, Section 29.10) | `calibration/NAME.json` in the data folder |
 | `impedance_set` | Text: a fixture calibration set's name, without `.json` | The Impedance page's set, as its Load does | `impedance_sets/NAME.json` in the data folder |
 | `tables` | Object: per source row (`"Source 1"` to `"Source 6"`), `{file, channel, rate_mode, normalize}` | The arbitrary waveform table of that source, read from a file | The file in the data folder |
 | `playback` | Object: per source row (`"Source 1"` to `"Source 6"`), `{file, channel, loop, rate_mode}` | That source plays the file from disk | The file in the data folder |
@@ -246,7 +246,8 @@ folder:
 
 - **`calibration`** names `calibration/NAME.json`, and **`impedance_set`** names `impedance_sets/NAME.json`. Their
   names follow the pages' rule (calibration_file_format.md, Section 2.3): 1 to 60 ASCII letters, digits, spaces,
-  dots, hyphens and underscores, neither the first nor the last a space or a dot.
+  dots, hyphens and underscores, neither the first nor the last a space or a dot. An empty `calibration` is not
+  a name but no calibration (Table 3).
 - **A table's `file` and a played file's `file`** are names relative to the data folder (`rec_data_file` in
   `gateway/src/record_files.cpp`; framework_plan.md, Section 86.18). A bare name, `speech.wav`, is a file of the data
   folder itself. A name with folders, `files/speech.wav` or `sounds/takes/a.wav`, is a file of a subfolder, up to

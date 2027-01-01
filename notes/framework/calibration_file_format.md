@@ -366,15 +366,18 @@ the factors turn readings into volts and dB SPL, and the equalisers compensate t
 
 ### 4.1 Where the files are kept and how they move
 
-The files are `calibration/NAME.json` in the data folder. The file `calibration/current.txt` holds the name of the
-file in force, written by Save and by Load. At start the gateway reads that name, trims white space from both ends,
-and loads the file (`load_current_file`); when `current.txt` is missing, names no valid file, or names a file that is
-missing or does not read, the gateway starts with a new, empty calibration without a message. The page lists the
-folder's `.json` files whose `format` is `scm-calibration-1` (`list_cal_files`), by file name.
+The files are `calibration/NAME.json` in the data folder. The file `calibration/current.txt` holds the name of the file
+in force, written by Save and by Load and removed by No calibration. At start the gateway reads that name, trims white
+space from both ends, and loads the file (`load_current_file`); when `current.txt` is missing, names no valid file, or
+names a file that is missing or does not read, the gateway starts with a new, empty calibration without a message. The
+page lists the folder's `.json` files whose `format` is `scm-calibration-1` (`list_cal_files`), by file name.
 
-The page offers New, Save, Load and Delete (the `file` operation of `interfaces.md`, Section 22.4). Save writes the
-calibration in force under the name given or, when none is given, under its `name` field (read on Load, normally the
-file's own name), and records that name in `current.txt`.
+The page offers New, Save, Load, Delete and No calibration (the `file` operation of `interfaces.md`, Section 22.4). Save
+writes the calibration in force under the name given or, when none is given, under its `name` field (read on Load,
+normally the file's own name), and records that name in `current.txt`. New puts an empty calibration in force and leaves
+`current.txt`, so that the next start loads the file last saved or loaded; No calibration removes `current.txt` first
+and then puts an empty calibration in force, so that the next start begins with none too (`framework_plan.md`, Section
+29.10).
 `GET /calibration/file/NAME.json` downloads a file as it is on disk. A file made elsewhere comes in through the Files
 page's Upload, which writes a `.json` file whose `format` is `scm-calibration-1` into this folder when its name is
 one the page takes and it reads as Load reads it (`interfaces.md`, Section 8.2; `framework_plan.md`, Section 97), or

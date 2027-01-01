@@ -498,7 +498,7 @@ async function calFilesChecks() {
     run("onFolderClick")({target: {dataset: {act: "delete_cal", name: "bench A", force: "1"}}});
     check("Delete of the calibration in force asks first, saying it stays in force, then sends the Calibration page's " +
           "own request (1 = yes)",
-          confirms.length === nQ + 1 && /^Delete the calibration bench A from the disk\? This cannot be undone\. It is the calibration in force: it stays in force, marked not saved, until another is loaded\.$/.test(confirms[nQ]) &&
+          confirms.length === nQ + 1 && /^Delete the calibration bench A from the disk\? This cannot be undone\. It is the calibration in force: it stays in force, marked not saved, until another is loaded or No calibration is pressed on the Calibration page\.$/.test(confirms[nQ]) &&
           sent.length === nS + 1 && sent[nS].type === "calibration" && sent[nS].action === "file" &&
           sent[nS].op === "delete" && sent[nS].name === "bench A" ? 1 : 0, 1, 0);
     nS = sent.length; nQ = confirms.length;
