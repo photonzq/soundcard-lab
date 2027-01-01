@@ -4337,3 +4337,12 @@ script, the numbers computed for the chapters, and their commits.
 | `calibration_clear/notes_clear_button.py` | Inserts `section29_10.md` after plan 29.9 and updates interfaces.md (22.4, 22.5), calibration_file_format.md (4.1) and preset_file_format.md (Table 3, 5.3). Idempotent. Argument: the repository root. | Historical |
 | `calibration_clear/cal_file_panel_shots.py` | The Calibration page's file panel with No calibration in a headless Edge (knob_shots' server and browser on random ports, a stand-in state, no gateway): each button's box at windows of 1600 and 1100 px, whether the row wraps, a screenshot of the panel. Arguments: the repository root, the output folder. | Reusable |
 | `calibration_clear/commit_clear_button.py` | The commit: the fourteen shared files rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |
+
+## The best audio interface at start (`best_interface/`, plan Section 185)
+
+| Script | What it does | Output |
+|---|---|---|
+| `best_interface/fig_best_rate_band.py` | Where the main page's measurement band starts (Eq. 587) against the rate the input runs at, for the default spectrum's 8192 points and for 32 768 and 131 072 points, with the default window HFT144D and the band's default lower edge of 20 Hz; the rule evaluated, nothing measured. | Figure 548, `framework_best_rate_band` (PDF in `research_records/best_interface/local/`, git-ignored) |
+| `best_interface/fig_best_interface_designs.py` | One flow diagram per way of Section 185, with `flow_style.py` and its layout check: each direction ranked apart, whole interfaces opened at the highest rate both directions accept, whole interfaces up to the user's rate limit, and the system's default kept with the best interface offered in the Settings dialog. Arguments: figure names, all without. | Figures 549 to 552, `framework_best_apart`, `_max`, `_capped`, `_offered` (PDFs in `research_records/best_interface/local/`, git-ignored) |
+| `best_interface/section185.md` | The text of plan Section 185, as `record_section185.py` puts it into the plan. | Historical |
+| `best_interface/record_section185.py` | Section 185 appended to the plan, this section of the index and the PDF folder in `.gitignore`, committed on main through a temporary index with this folder's scripts and the five PNGs; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
