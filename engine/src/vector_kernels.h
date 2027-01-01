@@ -67,7 +67,9 @@ const char* vk_fir_name(VkFirKind kind);
 // four (AVX), then the last bins one at a time, the arrays needing no alignment (and not overlapping). Every kind
 // performs each bin's operations in the order written, each product rounded before its sum, so that every kind gives
 // the plain loop's bits exactly (the reason is vk_fir_block's above; engine/CMakeLists.txt compiles this file without
-// contraction on GCC and Clang, and MSVC does not contract by default).
+// contraction on GCC and Clang, and MSVC makes none under its default /fp:precise from Visual Studio 2022 on:
+// Microsoft Learn, "/fp (Specify floating-point behavior)", section "/fp:precise",
+// https://learn.microsoft.com/en-us/cpp/build/reference/fp-specify-floating-point-behavior).
 void vk_xspec_accumulate(const double* xs, const double* ys, double* gxx, double* gyy, double* gxy, uint32_t bins,
                          double w, bool replace);
 // The same with the given kind, for the checks and the benchmark: false, nothing written, when this processor or this
