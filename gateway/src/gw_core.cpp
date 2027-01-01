@@ -232,6 +232,15 @@ int gw_input_slot() {
     return -1;
 }
 
+// The output's stream lost or failed (plan Sections 61 and 61.5): its slot stays open in that state, with its
+// results, until the output is reopened.
+bool gw_output_gone() {
+    const int slot = gw_output_slot();
+    if (slot < 0) return false;
+    const uint32_t st = G->state.streams[slot].stream_state;
+    return st == ST_DEVICE_LOST || st == ST_ERROR;
+}
+
 int gw_output_slot() {
     if (!G->have_state) return -1;
     for (uint32_t i = 0; i < G->state.stream_count && i < kMaxStreams; ++i) {
@@ -554,10 +563,14 @@ static void check_stream() {
         else
             text = std::string(os->stream_state == ST_DEVICE_LOST ? "the output device was disconnected (" : "the output stream failed (") +
                    out_name + ")";
+        // the button that brings it back: one for both while both are lost (plan Section 61.5)
+        const std::string press = in_gone && out_gone ? "Reopen input and output"
+                                  : in_gone           ? "Reopen input"
+                                                      : "Reopen output";
         gw_set_status(text, "error",
                       "The engine keeps running with the results it had, so every result, log and snapshot can still be "
-                      "saved. Reconnect the device, then press Reopen input or Reopen output in Settings (the gear at "
-                      "the top right of any page), or choose another device there.");
+                      "saved. Reconnect the device, then press " + press + " in Settings (the gear at the top right "
+                      "of any page), or choose another device there.");
         return;
     }
     if (std::strcmp(state, "running") != 0)
@@ -953,6 +966,7 @@ private:
 
 static void pump() {
     double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0, t_avail = 0;
+    bool output_gone_seen = false;  // the output's loss already told to the generator (plan Section 61.5)
     Pacer pacer(G->period);
     while (true) {
         const double t = mono_seconds();
@@ -994,7 +1008,13 @@ static void pump() {
                         read_events();
                         meters_check();
                     }
-                    if (G->engine && t >= t_sources && gw_output_slot() >= 0) {
+                    // A lost or failed output (plan Section 61.5): the engine dropped every tone and source, so
+                    // the generator's state says so once, and the sources' status is not asked for while it
+                    // lasts, since the engine refuses it until the output is reopened
+                    const bool out_gone = gw_output_gone();
+                    if (out_gone && !output_gone_seen) gen_output_lost();
+                    output_gone_seen = out_gone;
+                    if (G->engine && t >= t_sources && gw_output_slot() >= 0 && !out_gone) {
                         t_sources = t + 1.0;
                         gen_poll();
                     }

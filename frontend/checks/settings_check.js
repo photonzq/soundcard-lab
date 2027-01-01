@@ -207,7 +207,7 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
               JSON.stringify(P.stopMessage.inserted) === '["afterend"]' && !P.headerEnd.inserted), 1, 0);
     const ids = ["hdr-settings", "in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
                  "in-reopen", "out-reopen", "dev-reply", "dev-refresh-note", "hdr-redraw", "hdr-lowpower", "hdr-gl",
-                 "hdr-wfgl", "shutdown",
+                 "hdr-wfgl", "shutdown", "both-reopen",
                  "shutdown-msg", "hdr-settings-close", "set-audio-about", "hdr-display-about", "set-engine-about",
                  "set-presets-about", "pre-name", "pre-note", "pre-save", "pre-download", "pre-list", "pre-load",
                  "pre-file-open", "pre-file", "pre-delete", "pre-reply", "pre-load-dialog", "pre-load-about",

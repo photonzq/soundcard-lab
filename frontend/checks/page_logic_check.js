@@ -4013,6 +4013,28 @@ check("  and sends the output in the mode shown, on the device selected (1 = yes
 deliver(JSON.stringify(state0));
 check("Reopen: disabled again once both run (1 = yes)",
       elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+// both lost (plan Section 61.5): one button, Reopen input and output, in place of the two; it asks as the input's
+// does and sends the input's request, then the output's
+const lostBoth = JSON.parse(JSON.stringify(state0));
+lostBoth.input.state = "device lost";
+lostBoth.output.state = "device lost";
+deliver(JSON.stringify(lostBoth));
+check("both lost: one button shown and enabled, the two hidden (1 = yes)",
+      elements["both-reopen"].hidden === false && elements["both-reopen"].disabled === false &&
+      elements["in-reopen"].hidden === true && elements["out-reopen"].hidden === true ? 1 : 0, 1, 0);
+nReopen = sent.length;
+const qBoth = confirms.length;
+fire("both-reopen");
+const reBoth = sent.slice(nReopen).filter(m => m.type === "input" || m.type === "output");
+check("  it asks first, saying the kept results are replaced (1 = yes)",
+      confirms.length === qBoth + 1 && /save what you need first/.test(confirms[qBoth]) ? 1 : 0, 1, 0);
+check("  then sends the input's request and the output's, in that order (1 = yes)",
+      reBoth.length === 2 && reBoth[0].type === "input" && reBoth[0].device === elements["in-device"].value &&
+      reBoth[1].type === "output" && reBoth[1].device === elements["out-device"].value ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
+check("  both running again: the two buttons back, the one hidden (1 = yes)",
+      elements["both-reopen"].hidden === true && elements["in-reopen"].hidden === false &&
+      elements["out-reopen"].hidden === false ? 1 : 0, 1, 0);
 // no input open, the device list holding one (plan Section 62): "Open", which opens the device selected
 const noIn = JSON.parse(JSON.stringify(state0));
 delete noIn.input;

@@ -1252,6 +1252,48 @@ static void knob_step_checks() {
     delete in;
 }
 
+// 13. A lost output (framework_plan.md, Section 61.5): gw_output_gone follows the output stream's state, lost or
+// failed, which keeps the once-a-second status request from being sent; gen_output_lost turns the tones and
+// sources off, those that played with the message that says why, the others as they were.
+static void output_lost_checks() {
+    std::printf("13. A lost output\n");
+    gw_lock();
+    json_store_init(&G->store);
+    gen_init();
+    genfilter_init();
+    gw_set_command_hook(stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    StreamMap* in = new StreamMap();
+    in->rate = 48000;
+    in->channels = 2;
+    G->engine = fake;
+    G->stream = in;
+    set_output(1);
+    G->state.streams[1].stream_state = ST_RUNNING;
+    check_num("the output running: not gone (1 = gone)", gw_output_gone() ? 1 : 0, 0, 0);
+    page_says("{\"type\": \"source\", \"slot\": 1, \"kind\": \"wave\", \"sub\": 0, \"freq\": 1000, "
+              "\"level_db\": -20, \"duty\": 0.5, \"channels\": 1, \"on\": true}");
+    check_num("a source switched on (1 = on)", gen_source_data(1)->on ? 1 : 0, 1, 0);
+    const std::string other = gen_source_data(2)->message;
+    G->state.streams[1].stream_state = ST_DEVICE_LOST;
+    check_num("its device lost: gone (1 = gone)", gw_output_gone() ? 1 : 0, 1, 0);
+    gen_output_lost();
+    check_num("  the source turned off (1 = on)", gen_source_data(1)->on ? 1 : 0, 0, 0);
+    check_text("  its message", gen_source_data(1)->message, "stopped: the output device was lost");
+    check_text("  a source that was off keeps its message", gen_source_data(2)->message, other);
+    G->state.streams[1].stream_state = ST_ERROR;
+    check_num("the stream failed: gone (1 = gone)", gw_output_gone() ? 1 : 0, 1, 0);
+    G->state.streams[1].stream_state = ST_RUNNING;
+    check_num("reopened, running: not gone (1 = gone)", gw_output_gone() ? 1 : 0, 0, 0);
+    G->have_state = false;
+    check_num("no state: not gone (1 = gone)", gw_output_gone() ? 1 : 0, 0, 0);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    G->stream = nullptr;
+    gw_unlock();
+    delete in;
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -1274,6 +1316,7 @@ int main() {
     multitone_text_checks();
     pulse_width_checks();
     knob_step_checks();
+    output_lost_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

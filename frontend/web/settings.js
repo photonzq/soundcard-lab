@@ -159,6 +159,8 @@
                 nItem("Open input and Open output open a stream when none is open.") +
                 nItem("Reopen input and Reopen output open it again after its device was unplugged or failed, with " +
                       "the device and the mode shown.") +
+                nItem("When both were lost, one button, Reopen input and output, opens the input and then the " +
+                      "output again.") +
                 nItem("Refresh the device list looks for devices again, for one plugged in after the engine " +
                       "started."), "info-wide") + '</h3>' +
             '<div class="settings-audio">' +
@@ -229,7 +231,8 @@
                 "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
             '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
             '<button type="button" id="in-reopen" disabled>Open input</button>' +
-            '<button type="button" id="out-reopen" disabled>Open output</button></div>' +
+            '<button type="button" id="out-reopen" disabled>Open output</button>' +
+            '<button type="button" id="both-reopen" hidden disabled>Reopen input and output</button></div>' +
             '<p id="dev-reply" class="small msg-line"></p>' +
             '<p id="dev-refresh-note" class="small msg-line"></p>' +
             '<h3>Presets' + info("set-presets-about",
@@ -491,6 +494,13 @@
         wordModes(platformOf(m));
         showReopen($("in-reopen"), m.input, dv.inputs, "input");
         showReopen($("out-reopen"), m.output, dv.outputs, "output");
+        // both streams lost (plan Section 61.5, case A, the user's choice): one button reopens both, in place of the
+        // two, whatever devices they were on
+        const bothLost = streamGone(m.input) && streamGone(m.output);
+        put($("both-reopen"), "hidden", !bothLost);
+        put($("both-reopen"), "disabled", !bothLost);
+        put($("in-reopen"), "hidden", bothLost);
+        put($("out-reopen"), "hidden", bothLost);
         // the input: also without a stream, so that one can be chosen (ui_audit.md, MAIN-20)
         const inDevice = $("in-device"), inMode = $("in-mode");
         const usedIn = fillDevices(inDevice, dv.inputs);
@@ -637,7 +647,8 @@
         }
         if (!dlg) return;
         for (const id of ["in-device", "in-mode", "in-rate", "in-buffer", "out-device", "out-mode", "out-rate",
-                          "out-buffer", "dev-refresh", "in-reopen", "out-reopen"]) put($(id), "disabled", true);
+                          "out-buffer", "dev-refresh", "in-reopen", "out-reopen", "both-reopen"])
+            put($(id), "disabled", true);
     }
 
     // Whether anything plays: a tone, a source.
@@ -779,6 +790,18 @@
         });
         $("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device")),
                                                              "output"));
+        // Both streams lost (plan Section 61.5): the input's request, then the output's, each with the device and the
+        // mode shown, as the two buttons send them (the gateway handles a page's messages in order); on an ASIO driver
+        // the input's request reopens both directions, so it goes alone.
+        $("both-reopen").addEventListener("click", () => {
+            if (state && state.input && state.output && !confirm(`Reopen the input (${state.input.device}) and the ` +
+                `output (${state.output.device})?\n\nThe results kept since the devices were lost (the scope, the ` +
+                "spectrum, the measurements and an FRA run) are replaced by new ones: save what you need first."))
+                return;
+            const input = selectedInput();
+            send(Object.assign({type: "input"}, input), "input");
+            if (input.action !== "asio") send(Object.assign({type: "output"}, selectedOutput("device")), "output");
+        });
         $("dev-refresh").addEventListener("click", () => {
             refreshAsked = state && state.devices ? state.devices.refreshes : 0;
             send({type: "devices", action: "refresh"});

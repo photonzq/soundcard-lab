@@ -1969,6 +1969,20 @@ void gen_engine_lost() {
     }
 }
 
+// The output's device was lost or its stream failed (plan Section 61.5): the engine dropped every tone and source, so
+// none plays any more, and those that played say why; the filters stay, as after an engine lost.
+void gen_output_lost() {
+    const char* const why = "stopped: the output device was lost";
+    if (g_tone.on) g_tone.message = why;
+    for (GenTone& t : g_tones)
+        if (t.on) t.message = why;
+    for (GenSource& s : g_sources)
+        if (s.on) s.message = why;
+    outputs_off(false);
+    g_unsure_tones = g_unsure_sources = 0;  // nothing plays
+    G->state_dirty = true;
+}
+
 // The pass-through's settings, which a page changed from the engine's defaults, sent to an engine just found.
 void gen_engine_setup() {
     if (g_pass.margin_ms != g_pass_defaults.margin_ms || g_pass.latency_ms != g_pass_defaults.latency_ms ||

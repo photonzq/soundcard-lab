@@ -2050,8 +2050,14 @@ the input's other conditions. The header's Settings dialog (Section 9.7) has, be
 for each direction, enabled while that stream is "device lost" or "error" (it reads "Reopen input" or "Reopen output")
 and while no such stream is open and the device list holds one ("Open input", "Open output"); its width stays one.
 (Until plan Section 78 these buttons were in the main page's Input and Output panels and the Generator page's output.)
-It sends the device selected in the direction's device list with its mode, as choosing it does: `{type: "input", action,
-device}` and `{type: "output", mode, device}`; after a loss the input's asks first, since the results kept are replaced.
+It sends the device selected in the direction's device list with its mode, as choosing it does:
+`{type: "input", action, device}` and `{type: "output", mode, device}`; after a loss the input's asks first, since the
+results kept are replaced. While both streams are "device lost" or "error", one button, "Reopen input and output", takes
+the place of the two (plan Section 61.5, whatever devices they were on): it asks as the input's does and sends the
+input's message and then the output's, or the input's alone on an ASIO driver, whose input request reopens both
+directions. While the output is lost or failed the gateway does not ask for the sources' status (code 43), which the
+engine refuses then, and when the loss comes it turns its tones and sources off once, those that played with the message
+"stopped: the output device was lost", since the engine has dropped them.
 
 An engine whose endpoint is missing at the start (the interface unplugged, an index that names none) says so and runs
 on without that stream (framework_plan.md, Section 62); codes 60 and 64 open one later. While no input is open, the
@@ -2631,23 +2637,23 @@ every state message, and says when the connection is lost: the dialog's lists an
 state.
 
 **Audio interface.** For each direction a device list, with its Mode list, its Rate list and its Buffer list side by
-side under it (`framework_plan.md`, Section 110.20): the device lists offer the ASIO drivers as "ASIO: " followed by
-the driver's name, the Mode lists show ASIO while a driver serves the streams, and the Buffer list holds the driver's
-sizes in frames there, otherwise Default and milliseconds, the size in use in its tooltip; while the lists hold a
-driver, the ASIO Compatible logo stands beside them with an information icon that ends with Steinberg's trademark
-sentence. Then Refresh the device list, Open input or Reopen input, and Open output or Reopen output; under them a reserved line
-for the replies to the dialog's own requests, the input's and the output's on one line in the error or the caution
-colour, and one for the refresh's note ("Device list refreshed: N inputs, M outputs.", for 6 s). The lists, the
-modes with their words on Windows and Linux, the rates, the messages sent and the questions asked are those of
-Sections 17.6 and 27.3 and plan Sections 61 and 62, moved here from the main page's Input and Output panels and the
-Generator page's Output panel, which show the streams but choose nothing since plan Section 78. A page registers what
-reopening the input restarts there (`ScmSettings.inputLosses`; the main page: the spectrum's average and the
-spectrogram's history), which the question names. The main page's own processing buttons (Use Shared, raw; Use
-Exclusive) send their mode through the dialog's path (`ScmSettings.inputMode`), asking the same questions. A reply
-shows under the part of the page that sent the last request about its direction: in the dialog for the dialog's
-requests, under the Input panel for the panel's own buttons. A reply to a request sent on the page's connection is
-read with the page's number, one sent on the header's own connection with that connection's number, kept in a
-tracker of its own (`ScmReplies.connection()`), so that the page's number stays the page's (Section 8.3); the X–Y
+side under it (`framework_plan.md`, Section 110.20): the device lists offer the ASIO drivers as "ASIO: " followed by the
+driver's name, the Mode lists show ASIO while a driver serves the streams, and the Buffer list holds the driver's sizes
+in frames there, otherwise Default and milliseconds, the size in use in its tooltip; while the lists hold a driver, the
+ASIO Compatible logo stands beside them with an information icon that ends with Steinberg's trademark sentence. Then
+Refresh the device list, Open input or Reopen input, and Open output or Reopen output, or in their place Reopen input
+and output while both streams are lost; under them a reserved line for the replies to the dialog's own requests, the
+input's and the output's on one line in the error or the caution colour, and one for the refresh's note ("Device list
+refreshed: N inputs, M outputs.", for 6 s). The lists, the modes with their words on Windows and Linux, the rates, the
+messages sent and the questions asked are those of Sections 17.6 and 27.3 and plan Sections 61 and 62, moved here from
+the main page's Input and Output panels and the Generator page's Output panel, which show the streams but choose nothing
+since plan Section 78. A page registers what reopening the input restarts there (`ScmSettings.inputLosses`; the main
+page: the spectrum's average and the spectrogram's history), which the question names. The main page's own processing
+buttons (Use Shared, raw; Use Exclusive) send their mode through the dialog's path (`ScmSettings.inputMode`), asking the
+same questions. A reply shows under the part of the page that sent the last request about its direction: in the dialog
+for the dialog's requests, under the Input panel for the panel's own buttons. A reply to a request sent on the page's
+connection is read with the page's number, one sent on the header's own connection with that connection's number, kept
+in a tracker of its own (`ScmReplies.connection()`), so that the page's number stays the page's (Section 8.3); the X–Y
 window, which loads no `replies.js`, shows every reply.
 
 **Engine.** Shut down…, which asks first, with its reply on a reserved line under it (Section 8.3).

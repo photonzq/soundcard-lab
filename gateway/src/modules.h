@@ -45,6 +45,7 @@ void gen_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void gen_poll();          // once a second while there is an output stream: which sources play, the pass-through
 void gen_check();         // every quarter second: the generator filters' output (genfilter)
 void gen_engine_lost();   // nothing plays any more
+void gen_output_lost();   // the output's device lost: nothing plays, those that did say why
 void gen_engine_setup();  // the pass-through's settings, if a page changed them
 void gen_stop_output();   // the Stop button (POST /stop): everything is off
 void gen_shutdown();      // the gateway stops: tones and sources off

@@ -130,6 +130,8 @@ std::string gw_said(const CmdResult& r);
 // The input and output stream slots of the state record, -1 when absent.
 int gw_input_slot();
 int gw_output_slot();
+// Whether the output's stream is lost or failed (plan Sections 61 and 61.5), its slot open in that state.
+bool gw_output_gone();
 const StreamStatus* gw_slot(int i);
 // The input stream's rate and device and the output's device, for a record of the settings a measurement belongs to
 // (gateway.py, input_info): fields rate, device, output_device added to out; nothing without a state.
