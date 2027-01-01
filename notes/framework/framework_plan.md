@@ -52286,9 +52286,11 @@ both workflows.
 
 1. Push the two files to main: a workflow started by hand appears on the Actions page only once it is on the
    repository's default branch.
-2. For an APK, add the secret `ANDROID_KEYSTORE_B64`: the keystore that signs the installed app (on the Linux test
-   computer, `~/.android/debug.keystore`), base64-encoded on one line, under the repository's Settings, Secrets and
-   variables, Actions. The choice C4 of 184.6 is whether to store it there at all; without it the packages still build.
+2. For an APK, add the secret `ANDROID_KEYSTORE_B64`: the keystore that signs the installed app, base64-encoded on one
+   line, under the repository's Settings, Secrets and variables, Actions. On the Linux test computer the Android
+   builds ran with the home folder `~/scm-work/android-port/app-home`, so the keystore is
+   `~/scm-work/android-port/app-home/.android/debug.keystore` (`~/.android` holds only adb's keys there); its
+   certificate's SHA-256, 03:75:6B:D4:...:2B:C6:C3, is that of the APK of build 2045. The choice C4 of 184.6 is whether to store it there at all; without it the packages still build.
 3. Start Packages, with a tag such as `v2060` for a release or without one for a trial, and Checks when wanted.
 
 The first run of each job is its real check; it builds the libraries, which later runs take from the caches.

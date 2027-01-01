@@ -4308,6 +4308,7 @@ script, the numbers computed for the chapters, and their commits.
 | `github_ci/lint_workflows.py` | Static checks of `.github/workflows/*.yml`, which only GitHub's runners can run: each parses, starts by hand only, reads the contents alone by default, names a runner, a time limit and every step, takes each action at the checked major version, reaches its scripts' inputs and secret through the environment only, and names the shell of every script step on Windows; in `packages.yml` only the release job may write, after every package job. Argument: the repository's root. | Section 184.7 |
 | `github_ci/section184_7.md` | The text of plan 184.7, as `record_184_7.py` puts it into the plan. | Historical |
 | `github_ci/record_184_7.py` | 184.7 put at the end of Section 184, `BUILDING.md`'s first note for a build server pointed at the workflows, and these rows, committed on main through a temporary index with the two workflows and this draft's scripts; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
+| `github_ci/fix_184_7_keystore.py` | Plan 184.7's step 2 corrected: the keystore lies in the home folder the Android builds ran with on the Linux test computer, its fingerprint that of the APK of build 2045; committed with this row. Arguments: the repository's root, `--check` or `--commit` and the message file. | Historical |
 
 ## Reopening after an unplugged interface comes back (`device_reopen/`; plan Section 61.5)
 
