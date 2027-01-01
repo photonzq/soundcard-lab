@@ -1,6 +1,6 @@
 """Two more sets of the E2x2's spectra for ../lockin_performance.md, saved with the main page's Save CSV and kept
-outside the repository, like those of lockin_dynamic_range.py, whose reading of a spectrum (its header explains the scaling and
-the factor of two) this script imports.
+outside the repository, like those of lockin_dynamic_range.py, whose reading of a spectrum (its header explains the
+scaling and the factor of two) this script imports.
 
 1. The INST mode of input 2 (its combo jack with INST on) at a low gain: the interface's line output looped to it at a
    1 kHz tone near -4 dBFS, and the input shorted. The script gives the same figures as lockin_dynamic_range.py for
@@ -47,6 +47,10 @@ F_LO, F_HI = 1000.0, 90000.0  # the crop, Hz
 A_PEAK = 2.5e-3  # V: half of the 5 mVpp the generator was set to (the user's setting)
 DENSITY_MAXGAIN = [1000.0, 10000.0, 20000.0, 40000.0, 80000.0]  # Hz: the densities near these, +-15 %
 MAINS = 60.0  # Hz, the mains here: the INST loop carries lines at its odd multiples (the script lists them)
+# The bands of the dynamic range at the highest gain: the audio band and its decades, as in Table 2 of the note; the
+# bands above 20 kHz are left out, since at this gain the inputs are 3 dB down near 20 kHz.
+BANDS_MAXGAIN = [b for b in BANDS if b[2] <= 20000]
+TEST_LEVEL = -4.0  # dBFS: the nominal test level of the low-gain spectra, for the ranges referred to it
 
 
 def mains_lobes(n, df):
@@ -198,7 +202,31 @@ def maxgain(paths):
         print(f"    1 to 20 kHz: {n_fs:.1f} dBFS; referred to the input {math.sqrt(v2) * 1e6:.3f} uV rms")
         d1k = density(f, short, enbw, df, none, 1000.0)
         print(f"    range below the 5 mVpp tone in 1 Hz near 1 kHz: {e1k - d1k:.1f} dB")
+        # The dynamic range at this gain, as Tables 2 and 4 of the note give it at the low gains: the test level is the
+        # 5 mVpp tone's level near 1 kHz, the largest level measured at this gain (the note measures ranges below the
+        # level it tested, not below full scale, where the path may clip or distort first).
+        shift = TEST_LEVEL - e1k
+        print(f"  dynamic range below the 5 mVpp tone ({e1k:.2f} dBFS); in brackets, referred to a {TEST_LEVEL:g} dBFS "
+              f"test level as at the low gains, {shift:+.2f} dB, not measured at this gain")
+        for bname, lo, hi in BANDS_MAXGAIN:
+            n = band_noise(f, short, enbw, none, lo, hi)
+            print(f"    {bname:<18} noise {n:7.1f} dBFS, range {e1k - n:6.1f} dB  [{TEST_LEVEL - n:6.1f} dB]")
+        en1k = k1k / math.sqrt(2) * 10 ** (d1k / 20)  # V/sqrt(Hz), Eq. 3 of the note near 1 kHz
+        for lname, b in LOCKIN_B:
+            n = d1k + 10 * math.log10(b)
+            # The smallest signal in volts whose rms equals the noise in B: e_n sqrt(B), the noise of Eq. (1) of the
+            # note in volts (the rms of one of X and Y).
+            print(f"    at 1 kHz in {b:.4g} Hz ({lname}): noise {n:.1f} dBFS, range {e1k - n:.1f} dB "
+                  f"[{TEST_LEVEL - n:.1f} dB]; the noise in volts {en1k * math.sqrt(b) * 1e9:.3f} nV rms")
+        print(f"    the 5 mVpp tone's rms: {A_PEAK / math.sqrt(2) * 1e3:.4f} mV")
         results[name] = (f, env, short, crop, enbw, df)
+    # The line input in volts at the low gain of the note's Section 2, for comparison: the generator's 5 Vpp (the user's
+    # setting, 1.768 V rms) read -3.78 dBFS there, and the shorted input's density near 1 kHz was -156.3 dBFS/sqrt(Hz)
+    # (lockin_dynamic_range.py's output: the tone of spectrum 3 and the density of spectrum 4; the note's Table 3).
+    v_fs = 5.0 / 2 / math.sqrt(2) * 10 ** (3.78 / 20)  # V rms of a full-scale sine at that gain
+    en_low = v_fs * 10 ** (-156.3 / 20)
+    print(f"\nline input at the low gain of Section 2: a full-scale sine {v_fs:.3f} V rms, "
+          f"e_n = {en_low * 1e9:.1f} nV/\u221aHz near 1 kHz")
     return results
 
 
