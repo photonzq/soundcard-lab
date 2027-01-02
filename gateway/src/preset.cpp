@@ -2753,7 +2753,11 @@ std::string pick_text() {
 }  // namespace
 
 void preset_pick_save() {
-#ifndef __ANDROID__  // Android keeps its routing as before (Section 185.9, C6)
+#ifdef __ANDROID__
+    // Android keeps its routing as before (Section 185.9, C6). A return rather than the code left out, so that the
+    // counter and pick_text stay used there too and the build has no warning about them.
+    return;
+#endif
     const uint64_t mine = ++g_pick_saves;
     gw_spawn([mine]() {
         // the engine reopens: wait until the directions it has run again, at most 10 s
@@ -2773,7 +2777,6 @@ void preset_pick_save() {
         if (!make_dirs(path_join(record_folder(), "settings"), &err) || !write_text(pick_path(), text, &err))
             gw_log("the interface picked last was not kept: %s", err.c_str());
     });
-#endif
 }
 
 void preset_pick_reopen() {
