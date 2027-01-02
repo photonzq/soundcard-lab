@@ -186,6 +186,8 @@
                       "chosen.") +
                 nItem("Each device keeps its own list; a device seen for the first time has every channel " +
                       "active. One input stays active.") +
+                nItem("The lists are kept on the computer that runs the program and come back at its next " +
+                      "start, the same for every browser.") +
                 nItem("The outputs' list decides only the correlation page's output pairs."), "info-wide") +
             '</span><span id="in-active" class="plot-chs settings-active"></span>' +
             '<label for="out-device">Output</label><select id="out-device"></select>' +

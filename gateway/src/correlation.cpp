@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -43,11 +44,13 @@
 #include "command_ring.h"
 #include "correlation.h"
 #include "defaults.h"
+#include "file_io.h"  // read_whole_file
 #include "gw.h"
 #include "measure.h"
 #include "modules.h"
 #include "preset.h"
 #include "processing.h"  // hop_from_overlap, segments_for_seconds
+#include "record_files.h"  // fs_path, make_dirs, path_join, write_text
 #include "results_layout.h"
 
 namespace {
@@ -76,6 +79,40 @@ std::vector<std::string> g_names;  // the entries sent, as the page names them (
 
 yyjson_mut_val* settings() { return jget(G->store.root, "correlation_settings"); }
 yyjson_mut_val* table() { return jget(G->store.root, "active_channels"); }
+
+// The table kept on the host (framework_plan.md, Sections 185.16 and 185.17, the user's choice K3): the whole table in
+// the data folder as settings/active_channels.json, written at each change and read when the gateway starts, so that
+// the selection survives a restart without a page and is the same in every browser; a browser's kept table is taken
+// only while the host holds none (settings.js, keepActive). Only the gateway's own program keeps it (main.cpp,
+// correlation_keep_table), so that no check reads or writes the data folder's file; a check names a file of its own.
+bool g_keep_table = false;
+std::string g_table_file_for_check;  // empty: the data folder's
+
+std::string table_file() {
+    if (!g_table_file_for_check.empty()) return g_table_file_for_check;
+    return path_join(path_join(record_folder(), "settings"), "active_channels.json");
+}
+
+// The table as it stands, written over the kept file; a failure goes to the console, the table stays in force.
+void table_save() {
+    if (!g_keep_table) return;
+    yyjson_mut_val* t = table();
+    if (t == nullptr || !yyjson_mut_is_obj(t)) return;
+    size_t len = 0;
+    yyjson_write_err werr;
+    char* text = yyjson_mut_val_write_opts(t, YYJSON_WRITE_PRETTY_TWO_SPACES, nullptr, &len, &werr);
+    if (text == nullptr) {
+        gw_log("the active channels were not kept: %s", werr.msg ? werr.msg : "not written as JSON");
+        return;
+    }
+    const std::string out = std::string(text, len) + "\n";
+    std::free(text);
+    const std::string file = table_file();
+    std::string err;
+    const std::string dir = fs_text(fs_path(file).parent_path());
+    if (!make_dirs(dir, &err) || !write_text(file, out, &err))
+        gw_log("the active channels were not kept in %s: %s", file.c_str(), err.c_str());
+}
 bool has_slot() { return G->results != nullptr && results_slot(G->results, "correlation") != nullptr; }
 
 void say(const std::string& text, const char* level) {
@@ -557,6 +594,7 @@ bool correlation_handle(const char* kind, const Msg* m) {
                 return true;
             }
             yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(d, "active_channels"), next);
+            table_save();
         } else {
             const std::string dir = mstr(m, "direction", ""), dev = mstr(m, "device", "");
             std::vector<int64_t> ch;
@@ -578,6 +616,7 @@ bool correlation_handle(const char* kind, const Msg* m) {
                 jset_val(d, tb, key, lists);
             }
             jset_val(d, lists, dev.c_str(), int_list(d, ch));
+            table_save();
         }
         apply();
         return true;
@@ -715,8 +754,28 @@ bool correlation_load_active(bool input, yyjson_val* channels) {
         jset_val(d, t, input ? "inputs" : "outputs", lists);
     }
     jset_val(d, lists, dev.c_str(), int_list(d, ch));
+    table_save();
     apply();
     return true;
 }
+
+void correlation_keep_table(bool on) {
+    g_keep_table = on;
+    if (!on) return;
+    const std::string file = table_file();
+    std::string text;
+    if (!read_whole_file(fs_path(file), &text)) return;  // none kept yet: a page's browser gives its table once
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_BOM);
+    yyjson_mut_val* next = doc != nullptr ? table_of(G->store.doc, yyjson_doc_get_root(doc)) : nullptr;
+    if (doc != nullptr) yyjson_doc_free(doc);
+    if (next == nullptr) {
+        gw_log("%s is not a table of active channels; none taken, and the next change replaces it", file.c_str());
+        return;
+    }
+    yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(G->store.doc, "active_channels"), next);
+    gw_log("the active channels kept in %s taken", file.c_str());
+}
+
+void correlation_set_table_file_for_check(const std::string& file) { g_table_file_for_check = file; }
 // The names the page gives the entries running (two per entry, "in1", "out2" ...), for the trace's columns.
 const std::vector<std::string>& correlation_entry_names() { return g_names; }

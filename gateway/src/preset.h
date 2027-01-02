@@ -66,5 +66,8 @@ bool preset_loading();
 // preset_pick_busy while that reopening runs (its reopenings are no picks); preset_pick_status says what it did.
 void preset_pick_save();
 void preset_pick_reopen();
+// On in the gateway's own program only (main.cpp; framework_plan.md, Section 185.17), so that no check program reads
+// or writes the data folder's file: off, preset_pick_save and preset_pick_reopen do nothing.
+void preset_pick_enable(bool on);
 bool preset_pick_busy();
 std::string preset_pick_status();

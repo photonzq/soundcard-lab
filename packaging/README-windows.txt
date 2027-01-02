@@ -71,11 +71,40 @@ Stopping
   which asks first. The engine ramps its output down and puts back any audio setting it changed, and the gateway closes its pages. If either
   program stops by itself, the other is stopped too.
 
-Your data
-  Recordings, snapshots and calibration files are saved in the folder soundcard-recordings in your user folder
-  (%USERPROFILE%\soundcard-recordings). Outside it the program keeps only small files in %LOCALAPPDATA%: the
-  recorder's status files (soundcard-recorder) and the engine's note of the Windows audio settings it has changed, so
-  that it can put them back after a crash (soundcard-engine).
+What the program keeps on this computer
+  The program runs from this folder and installs nothing: no service, no start menu entry and no registry key of its
+  own. Outside this folder it keeps:
+  - %USERPROFILE%\soundcard-recordings, the data folder. It holds your recordings, and in its subfolders the presets
+    (presets), the calibrations (calibration, where current.txt names the one in force), the snapshots, the impedance
+    sets, the lock-in history and the Meters log. Its subfolder settings holds what the next start restores: the
+    interface you last picked in Settings (last_interface.json), reopened at start when it is plugged in, and the
+    active channels of each device (active_channels.json).
+  - %LOCALAPPDATA%\soundcard-engine: fftw-wisdom.txt, the FFT plans the launcher measures (measured again when the
+    file is missing), and sysfx_journal.txt, the engine's note of the Windows audio settings it has changed, so that
+    it can put them back after a crash (a second copy started beside the first writes sysfx_journal-2.txt, and so on).
+  - %LOCALAPPDATA%\soundcard-recorder: the recorder's status files, while it records.
+  - The firewall rule that Windows adds for gateway.exe when you let it through the first time.
+  - In each browser that opened the pages: their own settings, in the browser's storage for the page's address.
+  - Crash dump files, only in a folder you name with SCM_CRASH_DUMP (see If a program crashes).
+  When it opens an input, the engine also sets Windows's own software gain of that input to 0 dB, and a gain you set
+  in the pages stays set, as it would in Windows's sound settings. Stopping or removing the program does not change
+  these back.
+
+Uninstalling or reinstalling
+  Stop the program first with Shut down in Settings, so that the engine puts back any Windows audio setting it has
+  changed. If it last stopped by crashing, start it once and shut it down again before deleting its files, or switch
+  the input's enhancements back on in Windows's sound settings.
+  - To update or reinstall: unpack the new package and start it from its own folder. The files above are kept and
+    used again. To start from the program's defaults instead, first delete the folder settings in
+    soundcard-recordings; your recordings, presets and calibrations stay.
+  - To uninstall: delete this folder. To remove what the program kept as well, delete
+    %LOCALAPPDATA%\soundcard-engine and %LOCALAPPDATA%\soundcard-recorder; delete %USERPROFILE%\soundcard-recordings
+    only if you no longer need the recordings, presets and calibrations in it; remove the rule for gateway.exe under
+    Windows Security, Firewall & network protection, Allow an app through firewall; and clear the stored data of the
+    page's address in each browser.
+  In PowerShell, for example:
+    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\soundcard-engine", "$env:LOCALAPPDATA\soundcard-recorder"
+    Remove-Item -Recurse -Force "$HOME\soundcard-recordings\settings"
 
 If a program crashes
   The engine, the gateway and the recorder write a short report on a crash: the error, the registers and each frame

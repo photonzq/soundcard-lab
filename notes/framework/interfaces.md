@@ -10976,6 +10976,14 @@ USB instance number changed is still matched (preset_file_format.md, Section 6.2
 the reply. `{"type": "correlation", "action": "clear" | "stop" | "continue"}` sends code 26, refused while no entry
 runs.
 
+**The table kept on the host** (`framework_plan.md`, Sections 185.16 and 185.17). The gateway's own program writes the
+whole table to `settings/active_channels.json` in its data folder at each change, from a page or a preset, and takes
+that file when it starts, so that the table survives a restart without a page and is the same in every browser. A
+page's browser sends the table it kept only while the gateway holds none, which is then only at the first start
+without the file. A file that is not a table is refused with a console line, and the next change replaces it. The
+check programs keep nothing (`correlation_keep_table`, off unless `gateway/src/main.cpp` turns it on), and
+`correlation_check` uses a file of its own.
+
 **What runs.** The entries whose signals are active and present (an output's at the input's rate) go to the engine, each
 once: staged by code 24 in records of eight under a new load number, then code 23 with the count in records (a duration
 converted with the hop, as the spectrum's); none: code 25. They are sent again when the settings, the table or the
@@ -10983,7 +10991,8 @@ streams change, and to an engine found later; nothing is sent again for the same
 inactive keeps its tick and waits.
 
 **The state.** `correlation_settings` (null until a page sends its browser's copy, then the settings), `active_channels`
-(null until a page sends its table, then the table), `active` (`input_device`, `inputs`, `output_device`, `outputs`: the
+(the table the gateway took at its start from its data folder's `settings/active_channels.json`, else null until a
+page sends its table, then the table), `active` (`input_device`, `inputs`, `output_device`, `outputs`: the
 devices open and their active channels) and `correlation`: `state` (`off`, `running`, `no_offset`, `no_output`,
 `output_behind`), `entries_running`, `entries_dropped` (ticked, waiting for their channels), `generation`, `held`,
 `complete`, `max_entries`, and `message` and `level` (the reply to the last setting or action, path

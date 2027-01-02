@@ -103,6 +103,11 @@ yyjson_mut_val* correlation_settings_value();
 void correlation_load_settings(yyjson_val* src, std::vector<std::string>* refused);
 std::vector<int64_t> correlation_active(bool input);
 bool correlation_load_active(bool input, yyjson_val* channels);
+// The table of active channels kept on the host (framework_plan.md, Section 185.17): on, the gateway's own program
+// (main.cpp) takes the data folder's settings/active_channels.json at start and writes it at each change; off, as for
+// the check programs, neither. A check names a file of its own instead of the data folder's (empty: the data folder's).
+void correlation_keep_table(bool on);
+void correlation_set_table_file_for_check(const std::string& file);
 
 // ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
 void fra_init();

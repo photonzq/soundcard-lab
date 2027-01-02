@@ -132,9 +132,38 @@ Running over SSH
   http://<this computer's address>:8765/ (the gateway prints the addresses at start, in the log), and stop it with
   Shut down in a page's Settings, or with `pkill -INT -x soundcardlab` on this computer.
 
-Your data
-  Recordings, snapshots and calibration files are saved in ~/soundcard-recordings. The recorder keeps small status
-  files in $XDG_RUNTIME_DIR, and the programs share memory through /dev/shm while they run.
+What the program keeps on this computer
+  The program runs from this folder and installs nothing, apart from the menu entry that ./install-desktop-entry.sh
+  adds when you run it. Outside this folder it keeps:
+  - ~/soundcard-recordings, the data folder. It holds your recordings, and in its subfolders the presets (presets),
+    the calibrations (calibration, where current.txt names the one in force), the snapshots, the impedance sets, the
+    lock-in history and the Meters log. Its subfolder settings holds what the next start restores: the interface you
+    last picked in Settings (last_interface.json), reopened at start when it is plugged in, and the active channels
+    of each device (active_channels.json).
+  - ~/.cache/soundcard-engine/fftw-wisdom.txt (under $XDG_CACHE_HOME when that is set): the FFT plans the launcher
+    measures, measured again when the file is missing.
+  - The recorder's status files, while it records, in $XDG_RUNTIME_DIR/soundcard-recorder (without that variable,
+    in ~/.local/state/soundcard-recorder).
+  - While the programs run, their shared memory in /dev/shm, which they remove when they stop. Each engine's empty
+    lock file there (scm-<your user id>-engine-lock) stays until the computer restarts.
+  - In each browser that opened the pages: their own settings, in the browser's storage for the page's address.
+  When it opens an input, the engine also sets the card's digital capture controls to 0 dB, and a gain you set in
+  the pages stays set in the card's mixer, or in PipeWire's for the shared input. Stopping or removing the program
+  does not change these back.
+
+Uninstalling or reinstalling
+  Stop the program first with Shut down in Settings.
+  - To update or reinstall: unpack the new package and start it from its own folder. The files above are kept and
+    used again. The menu entry names the folder, so run ./install-desktop-entry.sh again from the new one. To start
+    from the program's defaults instead, first delete ~/soundcard-recordings/settings; your recordings, presets and
+    calibrations stay.
+  - To uninstall: run ./install-desktop-entry.sh --remove if you added the menu entry, then delete this folder. To
+    remove what the program kept as well:
+      rm -rf ~/.cache/soundcard-engine ~/.local/state/soundcard-recorder
+      rm -rf ~/soundcard-recordings/settings
+    Delete ~/soundcard-recordings only if you no longer need the recordings, presets and calibrations in it; close
+    port 8765 again if you opened it in a firewall such as ufw; and clear the stored data of the page's address in
+    each browser.
 
 MATLAB and Python
   The FRA page saves a measurement, with its curve fit of poles and zeros, as a script for MATLAB or for Python (Save .m

@@ -64,8 +64,12 @@ and other notes by name. The equation counts are those of the design log's secti
 ### Part I. Getting started
 
 1. **Installing and starting the program.** The release package and its launcher on Windows and Linux; the browser
-   page; the gateway's port and several copies on one computer; shutting down. Sources: `README.md`, `BUILDING.md`
-   ("A package to redistribute"), P38, P141, P148, `packaging/`.
+   page; the gateway's port and several copies on one computer; shutting down. What the program keeps on the
+   computer, and how to remove it when uninstalling or reinstalling: the data folder with its `settings` folder
+   (the interface picked last and the active channels, P185), the engine's and the recorder's small files, the
+   firewall rule, the browsers' storage, and the input gains the engine sets, as the packages' README files give
+   them. Sources: `README.md`, `BUILDING.md` ("A package to redistribute"), P38, P141, P148, P185,
+   `packaging/README-windows.txt`, `packaging/README-linux.txt`.
 2. **A first measurement through a loopback cable.** Scope and spectrum of a 1 kHz tone, its THD and noise, step by
    step. Sources: B index, `frontend/README.md`.
 3. **The audio interface and the Settings dialog.** The gear on every page: device, driver (WASAPI shared and exclusive,

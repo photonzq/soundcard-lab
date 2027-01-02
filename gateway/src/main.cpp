@@ -13,6 +13,7 @@
 #include "files.h"
 #include "instance.h"
 #include "modules.h"
+#include "preset.h"  // preset_pick_enable (framework_plan.md, Section 185.17)
 #include "listen_address.h"
 #include "announce.h"
 #include "net_addresses.h"
@@ -335,6 +336,8 @@ int main(int argc, char** argv) {
     gw_init(fps);
     files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 54)
     meters_log_enable(true);         // the Meters trend's log on disk (plan Section 55)
+    correlation_keep_table(true);    // the active channels kept in the data folder (plan Section 185.17)
+    preset_pick_enable(true);        // the interface picked last, kept and reopened (plan Sections 185.13, 185.17)
     char err[1024];
     int taken = port;
     std::vector<std::string> skipped;  // the ports found taken, each with CivetWeb's reason

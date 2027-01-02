@@ -2712,6 +2712,7 @@ bool preset_loading() { return g_loading; }
 // ---- the interface picked last (framework_plan.md, Section 185.13) --------------------------------------------------
 
 namespace {
+bool g_pick_enabled = false;  // the gateway's own program keeps the pick (preset_pick_enable)
 bool g_pick_busy = false;   // the kept interface is being reopened
 std::string g_pick_status;  // what the last start did with it (for the Settings dialog's line)
 uint64_t g_pick_saves = 0;  // saves asked so far: a task writes only the latest one
@@ -2752,7 +2753,10 @@ std::string pick_text() {
 }
 }  // namespace
 
+void preset_pick_enable(bool on) { g_pick_enabled = on; }
+
 void preset_pick_save() {
+    if (!g_pick_enabled) return;
 #ifdef __ANDROID__
     // Android keeps its routing as before (Section 185.9, C6). A return rather than the code left out, so that the
     // counter and pick_text stay used there too and the build has no warning about them.
@@ -2780,6 +2784,7 @@ void preset_pick_save() {
 }
 
 void preset_pick_reopen() {
+    if (!g_pick_enabled) return;
     std::string text;
     bool too_big = false;
     if (!read_preset_file(pick_path(), &text, &too_big)) {

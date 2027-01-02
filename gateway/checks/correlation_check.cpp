@@ -11,12 +11,17 @@
 //   - the engine's result read from the slot and passed on to a page that shows the view "correlation" (the remote
 //     page stands in): the kind 12 message field by field, each row's automatic peak (a pair's parabola within the
 //     search limit, artifacts beyond it left out; an autocorrelation's largest value past its first zero crossing);
-//   - for presets: the settings as stored, a preset's settings merged, a preset's active list for the device open.
+//   - for presets: the settings as stored, a preset's settings merged, a preset's active list for the device open;
+//   - the table kept on the host (framework_plan.md, Section 185.17), in a file of this check's own: nothing written
+//     while keeping is off; on, each change written, the file taken at a start that holds no table, a file that is
+//     not a table refused.
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. Exit code 1 if any failed.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -279,6 +284,70 @@ int main() {
     s = state_now();
     check_str("a table not valid refused: the reply", field_str(s, "/correlation/message"),
               "active channels: a table of lists of channels from 1 for each device");
+
+    std::printf("the table kept on the host (framework_plan.md, Section 185.17)\n");
+    {
+        // a file of this check's own, never the data folder's
+        const std::filesystem::path dir =
+            std::filesystem::temp_directory_path() / ("scm_active_table_check_" + std::to_string(getpid_()));
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        const std::filesystem::path file = dir / "settings" / "active_channels.json";
+        correlation_set_table_file_for_check(file.string());
+        auto file_text = [&]() -> std::string {  // the file's table as compact JSON, "(none)" without a file
+            std::ifstream in(file, std::ios::binary);
+            if (!in) return "(none)";
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+            if (doc == nullptr) return "(not JSON)";
+            size_t len = 0;
+            char* t = yyjson_write(doc, 0, &len);
+            std::string out = t ? std::string(t, len) : "";
+            std::free(t);
+            yyjson_doc_free(doc);
+            return out;
+        };
+        auto forget_table = [&]() {  // a gateway just started: no table
+            yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(G->store.doc, "active_channels"),
+                               yyjson_mut_null(G->store.doc));
+        };
+        s = state_now();
+        const std::string before = field_text(s, "/active_channels");  // put back at the end
+        const std::string dev = R"js({"type":"active_channels","direction":"input","device":"Analog 1/2 (3- E2x2)",)js";
+        handle("active_channels", dev + R"("channels":[1]})");
+        check_num("keeping off, as in a check program: a change writes no file",
+                  std::filesystem::exists(file) ? 1 : 0, 0, 0);
+        s = state_now();
+        const std::string held = field_text(s, "/active_channels");
+        correlation_keep_table(true);
+        s = state_now();
+        check_str("keeping on without a file: the table held stays", field_text(s, "/active_channels"), held);
+        handle("active_channels", dev + R"("channels":[2,4]})");
+        s = state_now();
+        const std::string kept = field_text(s, "/active_channels");
+        check_str("a change written: the file holds the table", file_text(), kept);
+        forget_table();
+        s = state_now();
+        check_str("  a gateway just started holds no table", field_text(s, "/active_channels"), "null");
+        correlation_keep_table(true);
+        s = state_now();
+        check_str("  the kept file taken at its start", field_text(s, "/active_channels"), kept);
+        check_str("  the device's list from it", field_text(s, "/active/inputs"), "[2,4]");
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << R"({"inputs":{"a":["x"]}})";
+        }
+        forget_table();
+        correlation_keep_table(true);
+        s = state_now();
+        check_str("a file that is no table refused: no table taken", field_text(s, "/active_channels"), "null");
+        correlation_keep_table(false);
+        correlation_set_table_file_for_check("");
+        handle("active_channels", "{\"type\":\"active_channels\",\"table\":" + before + "}");  // the table as it was
+        s = state_now();
+        check_str("  the table put back for the checks that follow", field_text(s, "/active_channels"), before);
+        std::filesystem::remove_all(dir, ec);
+    }
 
     std::printf("the settings without an engine\n");
     gw_set_command_hook(stand_in);
