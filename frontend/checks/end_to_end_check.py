@@ -15,6 +15,7 @@ With --gateway-bin that gateway.exe runs in place of the preset build gateway_cm
 import argparse
 import asyncio
 import json
+import math
 import os
 import shutil
 import struct
@@ -173,7 +174,9 @@ async def run(args):
         check("generator page served (HTTP status)", r.status, 200, 0)
         await page.send(type="scope", span=0.01, mode="free", pixels=1000)
         await page.send(type="spectrum", nfft=8192, window="flattop", average="linear", length_by="unbounded")
-        await page.wait(lambda: page.scope is not None and page.scope["points"] == 480, 5, "scope frame")
+        # 10 ms of the input's rate (480 values at 48 kHz, 1920 at the E2x2's shared 192 kHz)
+        await page.wait(lambda: page.scope is not None and page.scope["points"] == round(0.01 * inp["rate"]), 5,
+                        "scope frame")
         sc = page.scope
         rate = inp["rate"]
         check("scope: channels", sc["channels"], inp["channels"], 0)
@@ -223,14 +226,19 @@ async def run(args):
         g = page.sgram
         check("spectrogram: bins", g["bins"], 1025, 0)
         check("spectrogram: bin width (Hz)", g["dx"], rate / 2048, 1e-9)
-        check("spectrogram: row interval (s)", g["interval"], 512 / rate, 1e-12)
+        # A row combines ceil((rate / hop) / max_rows) segments of hop = 512 frames, so that the rows stay at or below
+        # the row limit, 100 a second by default (framework_plan.md, Section 156.7; processing.cpp, sgram_setup): one
+        # segment at 48 kHz (93.75 rows a second), four at the E2x2's shared 192 kHz.
+        max_rows = ((page.state or {}).get("spectrogram") or {}).get("max_rows", 100)
+        row_interval = math.ceil(rate / 512 / max_rows) * 512 / rate
+        check("spectrogram: row interval (s)", g["interval"], row_interval, 1e-12)
         check("spectrogram: channel (the last input channel)", g["channel"], inp["channels"] - 1, 0)
         check("spectrogram: levels finite and below full scale (1 = yes)",
               float(bool(np.all(np.isfinite(g["data"])) and np.all(g["data"] < 10))), 1.0, 0)
         n0, t0 = page.sgram_rows, time.monotonic()
         await asyncio.sleep(2.0)
         rate_rows = (page.sgram_rows - n0) / (time.monotonic() - t0)
-        check("spectrogram: rows per second (1 / row interval)", rate_rows, rate / 512, 0.1 * rate / 512)
+        check("spectrogram: rows per second (1 / row interval)", rate_rows, 1 / row_interval, 0.1 / row_interval)
         await page.send(type="views", scope=True, spectrum=True, spectrogram=False)
         await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         n0 = page.sgram_rows

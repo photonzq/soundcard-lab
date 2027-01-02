@@ -198,8 +198,11 @@ async def run(args, out):
         xr, yf = copy(raw, first, first + n), copy(flt, first, first + n)
         pts = C.read_curve(curve)["points"]
         d = C.design_equaliser(pts, fs, 1000.0, "taper", None, 0.1, C.MAX_SECTIONS)
-        check("4. the same equaliser designed here", len(d["sos"]) == comp.get("biquads"),
-              f"{len(d['sos'])} biquads here, {comp.get('biquads')} in the gateway")
+        # Information only, as item 4 of the description says: the two solvers part at the rounding level, so their
+        # section counts may differ while both meet the tolerance (6 here and 5 in the gateway at 192 kHz,
+        # framework_plan.md, Section 36.10); the bands below judge the engine's equaliser.
+        print(f"INFO  4. the same equaliser designed here: {len(d['sos'])} biquads here, {comp.get('biquads')} in the "
+              "gateway")
         if xr is None or yf is None:
             check("4. the rings still hold the frames from the start", False)
         else:

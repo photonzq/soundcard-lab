@@ -260,9 +260,12 @@ async def noise_floor(page):
 
 
 def noise_at(sp, f):
-    """The noise per bin at f: the median of the bins within 5 % of f, so that a single hum line does not count."""
+    """The noise per bin at f: the median of the bins within 5 % of f, or within 1.5 bins of f where that is wider,
+    so that at least three bins count and a single hum line does not. At 192 kHz a bin of 8192 points is 23.4 Hz
+    wide, more than 5 % of 100 Hz on either side, and the 5 % window alone would hold no bin there."""
     k = np.arange(sp["points"]) * sp["dx"]
-    sel = (k >= 0.95 * f) & (k <= 1.05 * f)
+    half = max(0.05 * f, 1.5 * sp["dx"])
+    sel = (k >= f - half) & (k <= f + half)
     return float(np.median(sp["data"][0, sel]))
 
 
@@ -580,10 +583,15 @@ async def run(args, url):
             check("swept: fra_impulse sample rate (Hz), the input's", imp.get("sample_rate", 0), rate, 0)
             first, end, peak = imp["first_frame"], imp["end_frame"], imp["peak_frame"]
             # Section 13.3: the synchronised sweep's impulse is kept from b = max(0.1 s, L ln(K + 1)) ahead of the
-            # origin, K = min(5, floor(f2/f1)) = 5 here, for its harmonics' responses
+            # origin, K = min(5, floor(f2/f1)) = 5 here, for its harmonics' responses, at most what fits in the impulse
+            # result with its end_frame frames after the origin: kImpulseMaxFrames = 524288 frames
+            # (engine/src/results_layout.h; sweep_harmonics_before in engine/src/fra_run.cpp). That bound holds at
+            # 192 kHz, where the 384000 frames kept after the origin (the delay search's window and the 1 s tail) leave
+            # 140288 frames ahead for the 147928 of L ln 6 (framework_plan.md, Section 36.10); at 48 kHz it does not.
             L = round(low * sweep_s / k) / low
-            check("swept: first frame, max(0.1 s, L ln 6) before the origin (one frame)", first,
-                  -max(round(0.1 * rate), math.ceil(L * math.log(6) * rate)), 1)
+            kept = min(math.ceil(L * math.log(6) * rate), 524288 - end)
+            check("swept: first frame, max(0.1 s, L ln 6) before the origin, at most what fits in the impulse result "
+                  "(one frame)", first, -max(round(0.1 * rate), kept), 1)
             check("swept: peak inside the record (1 = yes)", float(first <= peak < end), 1.0, 0)
             # the reference keeps the estimated interface latency: the peak lies after the origin, by the acoustic path
             # and what the time stamps do not cover; 200 ms bounds any shared-mode stream
