@@ -1928,6 +1928,14 @@ spectrogram's rows 2.7 to 3.2 s late at 2 Mbit/s and 5.0 to 6.7 s at 0.5 Mbit/s,
 
 When spectrogram rows are dropped for a page, the first row sent to it after them has bit 0 of its row flag set (the
 break of Section 8's spectrogram layout), in a copy for that page, so that the page's history shows the gap where it is.
+The first rows of a new connection, and the first after a page asks for the rows again (its `views` adds
+`spectrogram`), carry the flag as well, since a page that connects or asks again may hold rows from before the pause
+(framework_plan.md, Section 186.6, the way G2). The main page also reads each message's `time0`: where it lies more than
+half a row interval after the time that follows on from the page's newest row, the page flags the message's first row
+itself, in the message that it hands on to the 3D window too, and keeps the gap's length, which the spectrogram's cursor
+readout gives within 4 pixels of the break's tick ("gap 12.5 s", or "break" where no length is known). A time that goes
+back, as at a new stream, whose first row the spectrogram flags itself, and a break inside the last message, after which
+the rows' times are not known, only set the time that the next message follows on from (the way G3, Eq. 589).
 Lock-in frames dropped show as a forward jump of `x0`, across which the page draws on (Section 8); a dropped `meters`
 message is an interval the Meters page does not get.
 

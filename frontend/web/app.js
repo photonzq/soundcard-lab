@@ -1157,6 +1157,9 @@ function drawSpectrum() {
 const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
     rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
+    // each slot's gap before its row in s (NaN: none, or of no known length), and the newest row's time in s of the
+    // input stream, NaN while not known (framework_plan.md, Section 186.6, the way G3)
+    gaps: null, lastT: NaN,
     F: 0, key: "", colKey: "", lo: null, hi: null, w: null, scale: null,
     // Canvas 2D keeps the current scale's boundaries separately from the palette and the packed colours.
     img: document.createElement("canvas"), ictx: null, line: null, line32: null,
@@ -1234,6 +1237,8 @@ function sgReset(bins, dx, rowInterval, channel) {
     // floats in the same memory where SGRAM_MAX_BYTES binds (framework_plan.md, Section 162)
     sg.rows = new Int16Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
+    sg.gaps = new Float32Array(sg.cap).fill(NaN);
+    sg.lastT = NaN;
     sg.rowMax = new Float32Array(sg.cap);  // each slot's largest level, kept as its row arrives (linear Auto's top)
     sg.head = 0; sg.count = 0; sg.total = 0;
     sg.autoTop = null;
@@ -1462,6 +1467,18 @@ function sgAddRows(buf) {
     const data = coded ? new Int16Array(buf, at, nrows * bins) : new Float32Array(buf, at, nrows * bins);
     if (bins !== sg.bins || dx !== sg.dx || rowInterval !== sg.rowInterval || channel !== sg.channel)
         sgReset(bins, dx, rowInterval, channel);
+    // A gap between messages, from the rows' times (framework_plan.md, Section 186.6, the way G3, Eq. 589): the first
+    // row's time against the time that follows on from the newest row kept. More than half a row later is a gap, of
+    // that length: the first row is flagged in the message itself, so that the 3D window takes the flag too
+    // (forwardWaterfall), and the length is kept for the cursor's readout. A time that goes back (a new stream, whose
+    // first row the gateway's spectrogram flags itself) and a break inside the last message, after which the rows' times
+    // are not known, only set the time that the next message follows on from.
+    const t0 = dv.getFloat64(48, true);
+    let gap = NaN;
+    if (nrows > 0) {
+        const g = t0 - (sg.lastT + rowInterval);
+        if (g > rowInterval / 2) { flags[0] |= 1; gap = g; }
+    }
     bgCheckSpectrogram();  // rows of other FFT settings or another channel than the background's (Section 172)
     // With the tab hidden nothing is drawn, so the rows are kept with their maxima alone and the first draw after the
     // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice).
@@ -1482,11 +1499,17 @@ function sgAddRows(buf) {
         }
         sg.rowMax[sg.head] = max * SG_DB;
         sg.flags[sg.head] = flags[j];
+        sg.gaps[sg.head] = j === 0 ? gap : NaN;
         if (bgState.spectrogram.measure) bgFeedRow(sg.head);  // a background being measured takes the raw row
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
         sg.count = Math.min(sg.count + 1, sg.cap);
         sg.total++;
+    }
+    if (nrows > 0) {
+        let inner = false;  // a break after the message's first row: the times of the rows after it are not known
+        for (let j = 1; j < nrows; j++) if (flags[j] & 1) inner = true;
+        sg.lastT = inner ? NaN : t0 + (nrows - 1) * rowInterval;
     }
     // A skipped write invalidates the reduced levels. A new high changes linear Auto's top alone, which sgPrepare takes
     // from the rows' maxima at the next draw (with WebGL a uniform, in 2D a repaint of the image), so the rows go on
@@ -4892,7 +4915,28 @@ function sgCursor() {
         const v = sgCodeAt(slot, bin) * SG_DB + s.off;  // the code as drawn in dB, then the unit's offset
         parts.push(s.lin ? linCell(ampOf(v, s.ref), s.linUnit) : fnum(v, 3, 1, true) + " " + s.unit);
     }
+    const gap = sgGapNear(age, span, waterfall ? R.h : R.w);
+    if (gap) parts.push(gap);
     writeReadout(P, out, parts, "spectrogram");
+}
+
+// The break nearest to the age pointed at, within 4 pixels of the time axis of `px` pixels over `span` s: "gap" and its
+// length where the rows' times gave one (framework_plan.md, Section 186.6, the way G3), "break" where they did not;
+// "" with none near. The oldest row kept shows no break, as the picture marks none on it (drawSpectrogram).
+function sgGapNear(age, span, px) {
+    if (!(sg.count > 1) || !(px > 0) || !(span > 0) || !sg.gaps) return "";
+    const reach = Math.max(1, Math.ceil(4 * span / sg.rowInterval / px)), k0 = Math.floor(age / sg.rowInterval);
+    const slot = k => (sg.head - 1 - k + sg.cap) % sg.cap;  // k rows older than the newest
+    for (let d = 0; d <= reach; d++) {
+        for (const k of d ? [k0 - d, k0 + d] : [k0]) {
+            if (k < 0 || k >= sg.count - 1 || !(sg.flags[slot(k)] & 1)) continue;
+            const len = sg.gaps[slot(k)];
+            if (!(len > 0)) return "break";
+            const t = Engineering.time(len);
+            return "gap " + fnum(len / t.scale, 3, 1) + " " + t.unit;
+        }
+    }
+    return "";
 }
 
 // ---- the scope's triggered average (framework_plan.md, Section 52) ----------------------------------------------------

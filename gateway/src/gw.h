@@ -212,7 +212,8 @@ struct SendQueue {
     size_t newest_bytes;   // bytes of the newest-only messages waiting or held
     size_t backlog_bytes;  // bytes of every other message waiting or gathered: what the budget limits
     bool series_turn;      // the time series' turn next when both lanes have a message
-    bool rows_gap;         // spectrogram rows were dropped: the next rows sent begin with a break
+    bool rows_gap;         // the next rows sent begin with a break: rows were dropped, or the page has taken none yet
+                           // or asks for them again (framework_plan.md, Section 186.6, the way G2)
     double over_since;     // since when the backlog has been over the budget; -1 while it is not
     double writing_since;  // the last progress of the message being written; -1 while none is
     int stalled;           // STALL_NONE, or why the page is given up
@@ -225,6 +226,8 @@ struct SendQueue {
 void sq_init(SendQueue* q, double now, size_t budget);  // no age limit until sq_set_max_age
 // The time series' age limit: a time-series message that has waited longer than `seconds` is dropped (0: no limit).
 void sq_set_max_age(SendQueue* q, double seconds);
+// The page asks for the spectrogram's rows again after it did not: the next rows sent begin with a break.
+void sq_rows_again(SendQueue* q);
 // A message for the page at time now (seconds of mono_seconds); false when the page has been given up.
 bool sq_put(SendQueue* q, double now, SendMsg m);
 void sq_set_rate(SendQueue* q, double frames_per_s);

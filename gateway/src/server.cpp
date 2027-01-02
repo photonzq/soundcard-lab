@@ -67,7 +67,9 @@ void sq_init(SendQueue* q, double now, size_t budget) {
     q->max_age = 0.0;
     q->newest_bytes = q->backlog_bytes = 0;
     q->series_turn = false;
-    q->rows_gap = false;
+    // A new connection's first rows follow a pause: a page that connects again may hold rows from before it
+    // (framework_plan.md, Section 186.6, the way G2), so they carry the break flag.
+    q->rows_gap = true;
     q->over_since = -1.0;
     q->writing_since = -1.0;
     q->stalled = STALL_NONE;
@@ -93,6 +95,8 @@ size_t sq_waiting(const SendQueue* q) {
 }
 
 void sq_set_max_age(SendQueue* q, double seconds) { q->max_age = seconds > 0.0 ? seconds : 0.0; }
+
+void sq_rows_again(SendQueue* q) { q->rows_gap = true; }
 
 void sq_set_rate(SendQueue* q, double frames_per_s) {
     q->rate = frames_per_s > 0.0 ? frames_per_s : 0.0;
@@ -798,8 +802,16 @@ unsigned page_views(int page) {
 
 void set_page_views(int page, unsigned views) {
     std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages)
-        if (p->id == page) p->views = views;
+    for (Page* p : g_pages) {
+        if (p->id != page) continue;
+        // A page that asks for the spectrogram's rows again after it did not: the rows it gets first follow a pause
+        // (framework_plan.md, Section 186.6, the way G2). A page's mu is taken inside g_pages_mu, as deliver does.
+        if ((views & ~p->views) >> V_SPECTROGRAM & 1u) {
+            std::lock_guard<std::mutex> q_lock(p->mu);
+            sq_rows_again(&p->q);
+        }
+        p->views = views;
+    }
 }
 
 bool page_open(int page) {

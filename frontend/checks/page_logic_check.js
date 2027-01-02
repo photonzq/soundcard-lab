@@ -695,6 +695,59 @@ function tableBad(s, name) {
     elements["sg-history"].value = "5";
     fire("sg-history");
 }
+// A gap from the rows' times (framework_plan.md, Section 186.6, the way G3): a message whose first row comes more than
+// half a row after the time that follows on from the newest row gets its first row flagged, in the message too, with
+// the gap's length for the cursor's readout; after a reset, after a break inside the last message, or with a time that
+// goes back, nothing is marked.
+{
+    const ri = 512 / 48000;
+    const sgTimed = (t0, n, inner = -1) => {  // n rows at -120 dBFS from time t0; row `inner` flagged by the gateway
+        const pd = (4 - n % 4) % 4;
+        const b = new ArrayBuffer(56 + n + pd + 4 * n * bins), v = new DataView(b);
+        v.setUint32(0, 3, true); v.setUint32(4, 1, true); v.setUint32(8, bins, true); v.setUint32(12, 0, true);
+        v.setFloat64(16, 0, true); v.setFloat64(24, 48000 / 2048, true); v.setUint32(32, n, true);
+        v.setUint32(36, 0, true); v.setFloat64(40, ri, true); v.setFloat64(48, t0, true);
+        if (inner >= 0) new Uint8Array(b, 56, n)[inner] = 1;
+        new Float32Array(b, 56 + n + pd, n * bins).fill(-120);
+        return b;
+    };
+    elements["sg-history"].value = "10";
+    fire("sg-history");  // a new length: the ring empty, the newest row's time not known
+    const slotOf = k => (sg.head - 1 - k + sg.cap) % sg.cap;  // k rows older than the newest
+    const add = run("sgAddRows");
+    add(sgTimed(10.0, 3));
+    check("G3: the first message after a reset: its first row not flagged", sg.flags[slotOf(2)] & 1, 0, 0);
+    add(sgTimed(10.0 + 3 * ri, 2));
+    check("G3: a message that follows on: its first row not flagged", sg.flags[slotOf(1)] & 1, 0, 0);
+    const late = sgTimed(10.0 + 5 * ri + 12.5, 2);
+    add(late);
+    check("G3: 12.5 s later than the time that follows on: its first row flagged", sg.flags[slotOf(1)] & 1, 1, 0);
+    check("  the gap's length kept (s)", sg.gaps[slotOf(1)], 12.5, 1e-4);
+    check("  the flag set in the message itself, which the 3D window takes", new Uint8Array(late, 56, 2)[0] & 1, 1, 0);
+    check("  its second row neither flagged nor given a gap (1 = yes)",
+          !(sg.flags[slotOf(0)] & 1) && Number.isNaN(sg.gaps[slotOf(0)]) ? 1 : 0, 1, 0);
+    add(sgTimed(10.0 + 7 * ri + 12.5, 3, 1));  // follows on; the gateway flags its second row
+    check("G3: a break inside a message: flagged as sent, of no known length (1 = yes)",
+          (sg.flags[slotOf(1)] & 1) && Number.isNaN(sg.gaps[slotOf(1)]) ? 1 : 0, 1, 0);
+    check("  its first row, which follows on, not flagged", sg.flags[slotOf(2)] & 1, 0, 0);
+    check("  the time the next message follows on from no longer known (1 = NaN)", Number.isNaN(sg.lastT) ? 1 : 0, 1, 0);
+    add(sgTimed(40.0, 1));
+    check("G3: the next message, 17 s on, marks nothing: its time taken as it comes", sg.flags[slotOf(0)] & 1, 0, 0);
+    add(sgTimed(2.0, 1));
+    check("G3: a time that goes back (a new stream, which the gateway flags) marks nothing", sg.flags[slotOf(0)] & 1, 0, 0);
+    // the cursor's readout: the late message's first row lies 6 rows before the newest (1 + 3 + 1 + 1), the break
+    // inside a message 3 rows before it; 938 rows over 1000 pixels reach 4 rows, over 100000 pixels 1 row
+    const near = (k, px) => run("sgGapNear")((k + 0.5) * ri, sg.cap * ri, px);
+    const onGap = near(6, 1000), onBreak = near(3, 1000), apart = near(9, 100000);
+    check(`G3 readout on the row after the gap ("${onGap}"; 1 = gap 12.5 s)`,
+          /^gap .*>12\.5<\/span> s$/.test(onGap) ? 1 : 0, 1, 0);
+    check(`G3 readout on the break inside a message ("${onBreak}"; 1 = break)`, onBreak === "break" ? 1 : 0, 1, 0);
+    check(`G3 readout three rows from the gap, reaching one row ("${apart}"; 1 = nothing)`, apart === "" ? 1 : 0, 1, 0);
+    check(`G3 readout three rows from the gap, reaching four ("${near(9, 1000)}"; 1 = gap 12.5 s)`,
+          /^gap .*>12\.5<\/span> s$/.test(near(9, 1000)) ? 1 : 0, 1, 0);
+    elements["sg-history"].value = "5";
+    fire("sg-history");
+}
 check("spectrogram channel button: enabled with 2 channels and shows Ch 1 (1 = yes)",
       !elements["sg-chan-btn"].disabled && elements["sg-chan-btn"].textContent === "Ch 1" ? 1 : 0, 1, 0);
 fire("sg-chan-btn");

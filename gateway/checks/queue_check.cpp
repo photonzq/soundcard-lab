@@ -25,6 +25,8 @@
 //      message is taken, reported with the budget's drops, the next rows marked with a break; rows joined at the
 //      page's rate as old as their oldest row; nothing dropped for its age with the limit at 0; newest-only and
 //      must-deliver messages never dropped for their age.
+//  13. The rows after a pause (framework_plan.md, Section 186.6, the way G2): a new queue's first rows, and the first
+//      after the page asks for the rows again, carry the break flag once, in a copy; rows that follow on do not.
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -351,11 +353,16 @@ static void check_rows_rate() {
     }
     std::vector<int> ids;
     bool parsed = true, flags_clear = true, time0_ok = true;
+    int first_flag = -1;
     double min_gap = 1e9;
     for (size_t i = 0; i < got.size(); ++i) {
         Rows r;
         parsed = parsed && parse_rows(*got[i].m.data, &r);
-        for (int f : r.flags) flags_clear = flags_clear && f == 0;
+        // the queue's first row carries the break flag, as a new connection's does (13); nothing else is flagged
+        for (size_t j = 0; j < r.flags.size(); ++j) {
+            if (ids.empty() && j == 0) first_flag = r.flags[j];
+            else flags_clear = flags_clear && r.flags[j] == 0;
+        }
         if (!r.ids.empty()) time0_ok = time0_ok && std::fabs(r.time0 - r.ids[0] * 0.01) < 1e-12;
         ids.insert(ids.end(), r.ids.begin(), r.ids.end());
         if (i > 0) min_gap = std::fmin(min_gap, got[i].t - got[i - 1].t);
@@ -368,7 +375,8 @@ static void check_rows_rate() {
     check_at_most("messages sent (1 at once, then about 5 a second)", static_cast<double>(got.size()), 12.0);
     check_at_least("messages sent", static_cast<double>(got.size()), 10.0);
     check_at_least("the shortest time between two messages (s)", min_gap, 0.2 - 1e-9);
-    check_bool("no row flagged (nothing dropped)", flags_clear, true);
+    check_int("the first row flagged, a new queue's first rows following a pause", first_flag, 1);
+    check_bool("no other row flagged (nothing dropped)", flags_clear, true);
     check_bool("each message's time0 is its first row's", time0_ok, true);
 
     SendQueue c;
@@ -439,6 +447,7 @@ static void check_rows_gap() {
     const size_t one = rows_msg(256, 0, 1).size();  // 1084 bytes: three take far more than the report's 300
     SendQueue q;
     sq_init(&q, 0.0, 3 * one + 300);  // room for the report the first drop adds
+    q.rows_gap = false;  // as a queue that has sent rows before: only the drops flag here (13 checks a new queue's)
     std::vector<SendData> put;
     for (uint32_t k = 0; k < 6; ++k) {
         SendMsg m = msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(256, k, 1), true);
@@ -740,6 +749,7 @@ static void check_series_age() {
     // released at 1 s, as old as its oldest row; taken at 2.05 s it has waited more than 2 s since its oldest row.
     SendQueue r;
     sq_init(&r, 0.0, kPageBudget);
+    r.rows_gap = false;  // as a queue that has sent rows before: only the age limit's drops flag here
     sq_set_max_age(&r, 2.0);
     sq_set_rate(&r, 1.0);
     sq_put(&r, 0.0, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 1, 1), true));  // goes into the lane at once
@@ -765,6 +775,48 @@ static void check_series_age() {
               flags.empty() ? -1 : flags.front(), 1);
 }
 
+// ---- 13. the rows after a pause -----------------------------------------------------------------------------------------
+
+// The flags of the rows a queue sends for the messages put, as "1 0 0 ...", one per row in the order sent.
+static std::string flags_sent(SendQueue* q, double t) {
+    std::vector<Taken> got;
+    drain(q, t, &got);
+    std::string out;
+    for (const Taken& k : got) {
+        Rows r;
+        if (k.m.cls != SEND_SERIES || !parse_rows(*k.m.data, &r)) continue;
+        for (int f : r.flags) out += (out.empty() ? "" : " ") + std::to_string(f & 1);
+    }
+    return out;
+}
+
+static void check_rows_pause() {
+    std::printf("-- 13. The rows after a pause: a new queue's first rows, and the first after the page asks again\n");
+    SendQueue q;
+    sq_init(&q, 0.0, kPageBudget);
+    std::vector<SendData> put;
+    for (uint32_t k = 0; k < 3; ++k) {
+        SendMsg m = msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, k, 1), true);
+        put.push_back(m.data);
+        sq_put(&q, 0.0, m);
+    }
+    check_text("a new queue, three one-row messages: the first row flagged", flags_sent(&q, 0.0), "1 0 0");
+    check_int("... the shared message of the first row keeps its flag clear", static_cast<unsigned char>((*put[0])[56]),
+              0);
+    for (uint32_t k = 3; k < 5; ++k) sq_put(&q, 0.1, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, k, 1), true));
+    check_text("more rows that follow on: none flagged", flags_sent(&q, 0.1), "0 0");
+    sq_rows_again(&q);  // the page's views add the spectrogram again (set_page_views)
+    sq_put(&q, 0.2, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 9, 2), true));
+    sq_put(&q, 0.2, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 11, 1), true));
+    check_text("the page asks again: the first row of the next message flagged, once", flags_sent(&q, 0.2), "1 0 0");
+    // asked again while nothing is sent: the flag waits for the next rows, whatever else goes first
+    sq_rows_again(&q);
+    sq_put(&q, 0.3, msg(SEND_NEWEST, KEY_STATE, body(300, 50)));
+    check_text("... a state message meanwhile takes no flag: no rows sent", flags_sent(&q, 0.3), "");
+    sq_put(&q, 0.4, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 20, 1), true));
+    check_text("... the next rows carry it", flags_sent(&q, 0.4), "1");
+}
+
 int main() {
     check_classes();
     check_replacement();
@@ -778,6 +830,7 @@ int main() {
     check_etag();
     check_persist_aged();
     check_series_age();
+    check_rows_pause();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

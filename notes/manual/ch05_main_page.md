@@ -381,8 +381,10 @@ rows and the time shown, for example "Ch 1 · bin 23.44 Hz · ENBW 35.16 Hz, row
 **3D**, which opens the 3D waterfall of these rows in a window of its own; a channel button, "Ch 1", which steps to the
 next channel; **FFT**, **Top** and **Bottom** with − and +; **Bkg** with its gear; and on the linear scale a **Top**
 with −, + and **Auto**. The spectrogram itself has no zoom buttons; its slices do. A colour bar with its labels stands
-in the right margin, and a short tick on the time axis marks each break in the data. [@fig:main-spectrogram] shows
-the panel.
+in the right margin, and a short tick on the time axis marks each break in the data: a pause of the input, rows that
+the connection could not carry, or a page that the browser froze or that connected again. With the pointer near a tick,
+the cursor readout gives the gap's length, for example "gap 12.5 s", or "break" where no length is known.
+[@fig:main-spectrogram] shows the panel.
 
 ![The Spectrogram panel of [@fig:main-page]: channel 1 at 2048 points through Hann, the rows of the last 10 s down the
 time axis, the newest at the top, in the colour map viridis from −140 dBFS (Bottom) to 0 dBFS (Top); the room's sound
