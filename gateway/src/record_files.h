@@ -90,8 +90,13 @@ bool replace_file(const std::string& src, const std::string& dst, std::string* e
 // without it; on Linux in the user's runtime folder $XDG_RUNTIME_DIR (/run/user/<uid>, emptied at logout), or in
 // ~/.local/state without it.
 std::string recorder_registry();
-// The default folder of the recordings (record.py and recordings.py): soundcard-recordings in the home folder.
+// The default folder of the recordings (record.py and recordings.py), which is the gateway's data folder:
+// soundcard-recordings in the home folder, or the folder that the gateway's --data-dir names.
 std::string recorder_default_dir();
+// The gateway's --data-dir (main.cpp) and the check programs' own folder (checks/check_data_dir.cpp): the data folder in
+// place of soundcard-recordings in the home folder, so that the gateways and the check programs the checks run keep
+// their files apart from the user's (framework_plan.md, Section 185.18).
+void recorder_set_default_dir(const std::string& dir);
 std::string home_dir();
 uint32_t own_process_id();
 // Whether a process with this number runs (recordings.py, process_alive).

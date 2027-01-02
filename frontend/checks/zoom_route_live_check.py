@@ -19,7 +19,7 @@ from pathlib import Path
 
 CHECKS = Path(__file__).resolve().parent
 sys.path.insert(0, str(CHECKS))
-from gateway_cmd import gateway_exe  # noqa: E402
+from gateway_cmd import gateway_data_dir, gateway_exe  # noqa: E402
 
 WEB = CHECKS.parent / "web"
 failed = 0
@@ -63,7 +63,9 @@ def main():
         print("An engine runs on this computer: the check's gateway would attach to it. Stop it first.")
         return 2
     port = free_port()
-    p = subprocess.Popen([str(gateway_exe()), "--local-only", "--no-mdns", "--port", str(port), "--web", str(WEB)],
+    # a data folder of this check's own, never the user's (framework_plan.md, Section 185.18)
+    p = subprocess.Popen([str(gateway_exe()), "--local-only", "--no-mdns", "--port", str(port), "--data-dir",
+                          str(gateway_data_dir()), "--web", str(WEB)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):  # until it answers, at most 10 s

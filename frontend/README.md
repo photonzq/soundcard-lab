@@ -111,7 +111,11 @@ The gateway listens on every network interface by default, with no password, and
 `web`). `recorder.exe`
 must stay beside `gateway.exe`. The checks find both programs in the same build folders, or in the folders the
 environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's program or folder) name
-(`scm_client/programs.py`).
+(`scm_client/programs.py`). Every gateway a check starts gets a temporary data folder of its own with `--data-dir`
+(`checks/gateway_cmd.py`, one folder for each check's process, removed at its end), and the package checks give the
+launcher a home folder of their own, so that no check reads or overwrites the user's data folder, with the interface
+picked last, the active channels, the calibration in force, the presets and the logs
+(`notes/framework/framework_plan.md`, Section 185.18). A gateway built before the option refuses it.
 
 On Linux the programs are `engine`, `gateway` and `recorder`, built with the presets `linux-release` and
 `linux-debug` into `~/soundcard-engine-build` and `~/soundcard-gateway-build`, and the render checks use a headless

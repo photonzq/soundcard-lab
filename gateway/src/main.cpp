@@ -14,6 +14,7 @@
 #include "instance.h"
 #include "modules.h"
 #include "preset.h"  // preset_pick_enable (framework_plan.md, Section 185.17)
+#include "record_files.h"  // recorder_set_default_dir, --data-dir (framework_plan.md, Section 185.18)
 #include "listen_address.h"
 #include "announce.h"
 #include "net_addresses.h"
@@ -179,7 +180,14 @@ static void print_help() {
         "                       (default 2)\n"
         "  --tcp-unsent B       the bytes a page's socket may hold unsent, 0 (the system's own) to 16777216 (default\n"
         "                       131072)\n"
-        "  --web DIR            the pages (default: web/ beside the program, or one folder up)\n";
+        "  --web DIR            the pages (default: web/ beside the program, or one folder up)\n"
+        "  --data-dir DIR       the data folder, a full path, made if missing: the recordings, presets, calibrations,\n"
+        "                       snapshots and logs, and the settings the gateway keeps (default: soundcard-recordings\n"
+#if defined(_WIN32)
+        "                       in %USERPROFILE%); the checks give each gateway a folder of its own\n";
+#else
+        "                       in the home folder); the checks give each gateway a folder of its own\n";
+#endif
     std::fputs(network, stdout);
     if (fft_backend_measures()) {
         static const char* const wisdom =
@@ -225,6 +233,9 @@ int main(int argc, char** argv) {
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
     std::string host = "0.0.0.0", web, fftw_wisdom;
+    // --data-dir: the data folder in place of soundcard-recordings in the home folder, so that a gateway the checks
+    // start neither reads nor writes the user's files (framework_plan.md, Section 185.18)
+    std::string data_dir;
     // mDNS on by default (framework_plan.md, Section 112): --no-mdns switches it off, --mdns-name sets the instance name
     bool no_mdns = false;
     std::string mdns_name;
@@ -277,6 +288,13 @@ int main(int argc, char** argv) {
         else if (a == "--series-age" && i + 1 < argc) series_age = std::atof(argv[++i]);
         else if (a == "--tcp-unsent" && i + 1 < argc) tcp_unsent = std::atof(argv[++i]);
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
+        else if (a == "--data-dir" && i + 1 < argc) {
+            data_dir = argv[++i];
+            if (data_dir.empty() || !fs_path(data_dir).is_absolute()) {
+                std::printf("--data-dir %s: the data folder must be a full path\n", data_dir.c_str());
+                return 2;
+            }
+        }
         else if (a == "--fftw-wisdom" && i + 1 < argc) fftw_wisdom = argv[++i];
         else {
             print_help();
@@ -314,6 +332,16 @@ int main(int argc, char** argv) {
         }
     }
     if (web.empty()) web = default_web();
+    // The data folder before anything reads it: the calibration in force, the kept interface and active channels, the
+    // recorder's folder (record.cpp) and every file of the data folder follow it.
+    if (!data_dir.empty()) {
+        std::string why_dir;
+        if (!make_dirs(data_dir, &why_dir)) {
+            std::printf("--data-dir %s: the folder cannot be made: %s\n", data_dir.c_str(), why_dir.c_str());
+            return 1;
+        }
+        recorder_set_default_dir(data_dir);
+    }
     // The package's FFT library (scmfft in bin/, SCM_FFT_SHARED) must export this gateway's version of fft.h's
     // functions, or it is refused rather than called wrongly (framework_plan.md, Section 178.5); a build with the
     // layer linked in always does.

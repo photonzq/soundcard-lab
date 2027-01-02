@@ -49,7 +49,7 @@ sys.path.insert(0, str(FRONTEND))
 from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
-from gateway_cmd import gateway_command, gateway_name  # noqa: E402
+from gateway_cmd import gateway_command, gateway_data_dir, gateway_name  # noqa: E402
 
 try:
     import h5py
@@ -669,8 +669,9 @@ def main():
     logdir = Path(tempfile.mkdtemp(prefix="scm-files-"))
     print(f"engine {bindir / programs.ENGINE}; gateway {gateway_name()}; logs in {logdir}")
     run_state = Run(time.strftime("files-live-check-%Y%m%d-%H%M%S"))
-    # The data folder as it was before the run (the default folder, which both gateways use; Section 15.5).
-    run_state.folder = Path.home() / "soundcard-recordings"
+    # The data folder as it was before the run: this check's own, which its gateway takes as its default (--data-dir,
+    # gateway_cmd.gateway_data_dir; framework_plan.md, Section 185.18), never the user's.
+    run_state.folder = gateway_data_dir()
     before = tree(run_state.folder)
     existed = before is not None
     default_folder = run_state.folder

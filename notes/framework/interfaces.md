@@ -791,10 +791,11 @@ LabOne: its plots' Save CSV icon, its tools' history lists with Save All and Sav
 which downloads files of the data folder through the browser ([L1], [L2]). The gateway's side is
 `frontend/scm_client/filesweb.py` with `datafiles.py`.
 
-- **The data folder** is the recorder's folder (Section 15.5; `soundcard-recordings` in the user's home folder unless
-  the Record panel names another). Recordings lie at its top level as the recorder writes them, snapshots in
-  `snapshots/NAME/`. Nothing outside it is listed, read or deleted: every name a page sends is matched against these
-  patterns (letters, digits, dots, hyphens and underscores) and resolved inside the folder.
+- **The data folder** is the recorder's folder (Section 15.5; `soundcard-recordings` in the user's home folder, or the
+  folder the gateway's `--data-dir` names, unless the Record panel names another; the checks give every gateway they
+  start a temporary one, framework_plan.md, Section 185.18). Recordings lie at its top level as the recorder writes
+  them, snapshots in `snapshots/NAME/`. Nothing outside it is listed, read or deleted: every name a page sends is
+  matched against these patterns (letters, digits, dots, hyphens and underscores) and resolved inside the folder.
 - **Record** is the panel of Section 15.5, moved here from the main page; on this page it leaves the folder's list to
   the page.
 - **Your files** lie in the data folder's subfolders that are not the program's own (`snapshots`, `presets`,

@@ -36,6 +36,7 @@ value and reference.
     python packaging/package_check_windows.py <soundcardlab-...-windows-x64.zip> [--port 8899]
 """
 import argparse
+import atexit
 import ctypes
 import json
 import os
@@ -160,6 +161,21 @@ def shutdown(port):
         return None
 
 
+_HOME = None
+
+
+def launcher_env():
+    """This process's environment with a home folder (USERPROFILE) of the check's own, made once and removed at the
+    end, so that the gateway the launcher starts keeps its data folder, soundcard-recordings in the home folder, apart
+    from the user's and neither reads nor writes the user's settings (framework_plan.md, Section 185.18). The engine's
+    files stay in %LOCALAPPDATA%."""
+    global _HOME
+    if _HOME is None:
+        _HOME = Path(tempfile.mkdtemp(prefix="scm-package-home-"))
+        atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
+    return dict(os.environ, USERPROFILE=str(_HOME))
+
+
 def start_launcher(exe, port, log_path, extra=()):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -167,7 +183,7 @@ def start_launcher(exe, port, log_path, extra=()):
     log = open(log_path, "wb")
     # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
     p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port), *extra],
-                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=launcher_env(),
                          creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
     return p, log
 

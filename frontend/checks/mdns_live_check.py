@@ -30,7 +30,7 @@ from pathlib import Path
 
 CHECKS = Path(__file__).resolve().parent
 sys.path.insert(0, str(CHECKS))
-from gateway_cmd import gateway_exe  # noqa: E402
+from gateway_cmd import gateway_data_dir, gateway_exe  # noqa: E402
 
 WEB = CHECKS.parent / "web"
 MDNS = ("224.0.0.251", 5353)  # the mDNS group and port (RFC 6762, Section 3)
@@ -211,7 +211,9 @@ class Gateway:
     def __init__(self, *args):
         self.port = free_port()
         self.lines = []
-        cmd = [str(gateway_exe()), "--port", str(self.port), "--web", str(WEB), *args]
+        # a data folder of this check's own, never the user's (framework_plan.md, Section 185.18)
+        cmd = [str(gateway_exe()), "--port", str(self.port), "--data-dir", str(gateway_data_dir()), "--web", str(WEB),
+               *args]
         self.p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                   errors="replace")
         threading.Thread(target=self._read, daemon=True).start()

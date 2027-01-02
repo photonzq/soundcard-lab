@@ -339,7 +339,8 @@ file(GLOB GATEWAY_CHECKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/checks/*
 set(GATEWAY_CHECK_TARGETS "")
 foreach(check_src ${GATEWAY_CHECKS})
     get_filename_component(check_name "${check_src}" NAME_WE)
-    add_executable(${check_name} EXCLUDE_FROM_ALL "${check_src}")
+    # check_data_dir.cpp: a data folder of the program's own, never the user's (framework_plan.md, Section 185.18)
+    add_executable(${check_name} EXCLUDE_FROM_ALL "${check_src}" "${CMAKE_CURRENT_SOURCE_DIR}/checks/check_data_dir.cpp")
     target_link_libraries(${check_name} PRIVATE gateway_lib)
     # as the engine's diagnostics: the checks fill result headers and settings as aggregates that name their first
     # fields only, the rest zero by design (BUILDING.md, "Notes for a build server"). A source file's options come last

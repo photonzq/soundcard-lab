@@ -35,7 +35,8 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 
 ```text
 gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16] [--instance 1] [--fps 30]
-        [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]
+        [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR] [--data-dir DIR]
+        [--fftw-wisdom FILE|off]
 ```
 
 - `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
@@ -79,6 +80,12 @@ gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16]
 - `--web`: the folder of the pages. Without it the gateway takes `web/` beside the program, then `web/` one folder up
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
+- `--data-dir`: the data folder, a full path, made if missing, in place of `soundcard-recordings` in the user's home
+  folder (`%USERPROFILE%` on Windows, `HOME` elsewhere): the recordings, presets, calibrations, snapshots, the lock-in
+  history and the Meters log, and the settings the gateway keeps there (`settings/last_interface.json`, the interface
+  picked last, and `settings/active_channels.json`, the active channels). The checks start every gateway with a
+  temporary folder of their own (`frontend/checks/gateway_cmd.py`), so that no check reads or overwrites the user's
+  files (`notes/framework/framework_plan.md`, Section 185.18); a relative path is refused.
 - `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file of measured FFT plans for the
   spectrogram and the spectrum, which the launcher fills before the engine starts and the gateway only reads (the
   engine's: `fftw-wisdom.txt` in `soundcard-engine` under `%LOCALAPPDATA%` on Windows, under `~/.cache` (or the folder

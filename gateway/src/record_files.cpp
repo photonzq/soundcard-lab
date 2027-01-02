@@ -730,7 +730,20 @@ std::string recorder_registry() {
     return path_join(base, "soundcard-recorder");
 }
 
-std::string recorder_default_dir() { return path_join(home_dir(), "soundcard-recordings"); }
+// The data folder that the gateway's --data-dir names (main.cpp), or the check programs' own (check_data_dir.cpp, set
+// before main), set once at start before any thread reads it; empty while none is named. A function's static, so that
+// a setter called from another file's static initialisation finds it made.
+static std::string& data_dir_named() {
+    static std::string dir;
+    return dir;
+}
+
+void recorder_set_default_dir(const std::string& dir) { data_dir_named() = dir; }
+
+std::string recorder_default_dir() {
+    const std::string& named = data_dir_named();
+    return named.empty() ? path_join(home_dir(), "soundcard-recordings") : named;
+}
 
 std::string rec_log_reason(const std::string& text) {
     std::string last;

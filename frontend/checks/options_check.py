@@ -11,6 +11,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 
 FAILED = []
 
@@ -84,6 +85,10 @@ def main():
     taken(a.gateway, ["--fps", "0"], ["--no-such-option"], "must be finite")  # 0 takes the default 30
     code, out = run(a.gateway, ["--port", "99999999999", "--no-such-option"])
     check("--port 99999999999: no crash, the options end in the usage (exit code 2)", code, 2)
+    # the data folder (framework_plan.md, Section 185.18): a full path, so that a relative one cannot land in
+    # whichever folder the gateway happens to start in
+    refused(a.gateway, ["--data-dir", "relative-folder"], "--data-dir relative-folder: the data folder must be a full path")
+    taken(a.gateway, ["--data-dir", os.path.abspath(tempfile.gettempdir())], ["--no-such-option"], "must be a full path")
 
     if a.launcher:
         print("launcher")

@@ -43,6 +43,7 @@ plays nothing; the engine opens the shared device (--shared). No other engine ma
     python3 packaging/package_check_linux.py <soundcardlab-...-linux-x86_64.tar.gz> [--port 8899]
 """
 import argparse
+import atexit
 import json
 import os
 import shutil
@@ -154,12 +155,31 @@ def shutdown(port):
         return None
 
 
+_HOME = None
+
+
+def launcher_env(base=None):
+    """The environment (base, else this process's) with a home folder (HOME) of the check's own, made once and removed
+    at the end, so that the gateway the launcher starts keeps its data folder, soundcard-recordings in the home folder,
+    apart from the user's and neither reads nor writes the user's settings (framework_plan.md, Section 185.18);
+    XDG_CACHE_HOME keeps the engine's cache, the FFT plans' wisdom, where it was."""
+    global _HOME
+    if _HOME is None:
+        _HOME = Path(tempfile.mkdtemp(prefix="scm-package-home-"))
+        atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
+    env = dict(os.environ if base is None else base)
+    env.setdefault("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+    env["HOME"] = str(_HOME)
+    return env
+
+
 def run_case(title, exe, root, port, log_path, how, extra=()):
     print(title)
     log = open(log_path, "wb")
     # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
     p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port), *extra],
-                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=launcher_env(),
+                         start_new_session=True)
     t0 = time.monotonic()
     status, body = None, ""
     while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
@@ -237,7 +257,8 @@ def hold_port(port):
 def start_launcher(exe, port, log_path, extra=()):
     log = open(log_path, "wb")
     p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port), *extra],
-                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=launcher_env(),
+                         start_new_session=True)
     return p, log
 
 
@@ -470,7 +491,7 @@ def browser_case(title, exe, root, port, log_path, how):
         env["WAYLAND_DISPLAY"] = "scm-check-display"
     url = f"http://127.0.0.1:{port}/"
     log = open(log_path, "wb")
-    p = subprocess.Popen([str(exe), "--shared", "--local-only", "--port", str(port)], env=env, stdout=log,
+    p = subprocess.Popen([str(exe), "--shared", "--local-only", "--port", str(port)], env=launcher_env(env), stdout=log,
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     t0 = time.monotonic()
     status = None
