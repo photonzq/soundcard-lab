@@ -252,10 +252,10 @@ check("one On box per row", onBoxes.length, 13, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
       onBoxes.map((b, i) => b.checked === (i === 3 || i === 5)).every(x => x) ? 1 : 0, 1, 0);
 // Each row's two summary lines (ui_audit.md, GEN-4): what it plays, then how much; the rows' lines come first in the
-// diagram, two per row, then the output device's two.
+// diagram, two per row, then the output device's three.
 const texts = all.filter(e => e.className === "small block-text");
 const lineOf = (list, k) => [list[2 * k], list[2 * k + 1]].map(e => e.textContent);
-check("two summary lines per row and the output device's two (count)", texts.length, 2 * 13 + 2, 0);
+check("two summary lines per row and the output device's three (count)", texts.length, 2 * 13 + 3, 0);
 check("source 3's block reads 'Square, 1 kHz' over '-20.0 dBFS' (1 = yes)",
       lineOf(texts, 3).join("|") === "Square, 1 kHz|-20.0 dBFS" ? 1 : 0, 1, 0);
 check("source 5's block reads 'Pink noise' over '-30.0 dBFS' (1 = yes)",
@@ -1565,10 +1565,10 @@ const diagramW = parseFloat(elements.diagram.style.width);
 check("the sum strip's right edge (px from the diagram's left)", diagramW - parseFloat(sumBlock.style.right), 816 + 16, 0);
 check("the sum strip's least width (px)", parseFloat(sumBlock.style.minWidth), 52 + 32, 0);
 const outDev = dg().find(e => e.className === "out-device");
-check("the output device's name and format in the strip at the top left (1 = yes)",
+check("the output device's name, format and volume in the strip at the top left (1 = yes)",
       outDev && outDev.style.left === "0px" && outDev.style.top === "0px" &&
       parseFloat(outDev.style.width) <= diagramW - parseFloat(sumBlock.style.right) - parseFloat(sumBlock.style.minWidth) &&
-      outDev.children.length === 2 ? 1 : 0, 1, 0);
+      outDev.children.length === 3 ? 1 : 0, 1, 0);
 check("no block at the bottom for the output device (count)",
       dg().filter(e => (e.children || []).some(k => k.textContent === "Output device")).length, 0, 0);
 const svgLines = () => dg().find(e => e.tagName === "SVG").children.filter(e => e.tagName === "LINE");
@@ -2311,26 +2311,41 @@ console.log("the preview's phase trigger");
     elements["src-dialog"].close();
 }
 
-// The Output panel on the generator page: the stream's summary and line; its device, mode and rate are chosen in the
-// header's Settings dialog (settings.js, checked in page_logic_check.js), so the page has no lists of its own
+// The output stream on the generator page (plan Section 105.1): the diagram's top left gives the device, its format
+// and, where the system gives them, its volume and mute; the folded Output line that repeated them is gone. The
+// device, mode and rate are chosen in the header's Settings dialog (settings.js, checked in page_logic_check.js), so the
+// page has no lists of its own
 {
-    console.log("the output stream's summary");
+    console.log("the output stream's volume and mute in the diagram");
     const before = JSON.stringify(run("state"));  // given back at the end
     const st = JSON.parse(before);
+    const line = k => run(`outLines[${k}].textContent`);
+    const volumeIs = (v, want, what) => {
+        st.output.volume = v;
+        deliver(JSON.stringify(st));
+        check(`${what}: "${line(2)}" (1 = "${want}", its title the same)`,
+              line(2) === want && run("outLines[2].title") === want ? 1 : 0, 1, 0);
+    };
     st.output.device = "Speakers (USB DAC)";
-    st.output.share_mode = "shared";
-    deliver(JSON.stringify(st));
-    check("output summary shows short device name and mode (1 = yes)",
-          elements["out-summary"].textContent === "Speakers \u2014 Shared" ? 1 : 0, 1, 0);
-    check(`the output's line gives rate, channels, format and mode ("${elements["out-line"].textContent}"; 1 = yes)`,
-          /^\d+ Hz, \d+ channels, .+\. Mode: Shared\.$/.test(elements["out-line"].textContent) ? 1 : 0, 1, 0);
+    st.output.share_mode = "exclusive";
+    volumeIs({known: true, db: -12.5, scalar: 0.45, mute: false}, "Volume: -12.50 dB, slider at 45 %",
+             "the volume's level and slider");
+    check(`  the device's line and the format's above it ("${line(0)}", "${line(1)}") (1 = yes)`,
+          line(0) === "Speakers (USB DAC)" && /, Exclusive, buffer \d+ frames$/.test(line(1)) ? 1 : 0, 1, 0);
+    volumeIs({known: true, db: -12.5, scalar: 0.45, mute: true}, "Volume: -12.50 dB, slider at 45 %, muted", "muted");
+    volumeIs({known: true, db: 0, scalar: 1, mute: false}, "Volume: +0.00 dB, slider at 100 %", "full volume");
+    volumeIs({known: true, db: -360, scalar: 0, mute: false}, "Volume: slider at 0", "below -120 dB");
+    volumeIs({known: true, db: -6, mute: false}, "Volume: -6.00 dB", "a level without a slider");
+    volumeIs({known: false, db: -12.5, scalar: 0.45, mute: true}, "", "a volume the system does not give");
+    volumeIs(undefined, "", "a stream without volume fields");
+    check("the folded Output line is gone (1 = no out-fold, out-summary or out-line)",
+          !/id="out-(fold|summary|line)"/.test(html) ? 1 : 0, 1, 0);
     check("the page holds no device, mode or rate list and no Open or Reopen of its own (1 = yes)",
           !/id="out-(device|mode|rate|reopen|refresh|reply)"/.test(html) ? 1 : 0, 1, 0);
     st.output = null;
     deliver(JSON.stringify(st));
-    check("without an output stream the summary and the line say so (1 = yes)",
-          elements["out-summary"].textContent === "none" && elements["out-line"].textContent === "No output stream." ?
-          1 : 0, 1, 0);
+    check(`without an output stream: "${line(0)}" over two empty lines (1 = yes)`,
+          line(0) === "The engine has no output stream" && line(1) === "" && line(2) === "" ? 1 : 0, 1, 0);
     deliver(before);
 }
 

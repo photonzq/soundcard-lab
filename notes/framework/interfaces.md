@@ -754,9 +754,12 @@ its filter box, in Section 42.4.
   clipping badge), and greyed without an output stream; its tooltip, the strip's
   ("Sum and level limit: the output clips" or "does not clip")
   and the strip's label say the same, and the count stays in the output stream's counters under the diagram. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
-  format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") stand at the diagram's top left. The
-  wires of every block that plays, and of the buses it reaches from its row up to the output, are drawn in the accent
-  colour.
+  format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") and, under those, the output's volume
+  and mute as the system gives them ("Volume: -12.50 dB, slider at 45 %, muted", in the words of the main page's Output
+  panel; an empty line where the system gives no volume) stand at the diagram's top left, three lines of fixed height
+  (framework_plan.md, Section 105.1). The folded Output line that repeated the device, the format and the mode under the
+  diagram is gone. The wires of every block that plays, and of the buses it reaches from its row up to the output, are
+  drawn in the accent colour.
 - **Under the diagram.** Three lines, always there and one line tall each, cut with an ellipsis, the full text as title:
   what plays ("Playing: Tone generator, Source 3." or "Nothing plays."); the refusals in the error colour (first the
   page's own note, such as a refused routing click or Add, which goes at the user's next press of the pointer or of a

@@ -702,10 +702,11 @@ function buildDiagram(C, list, refit = true) {
     svgEl("polyline", {points: "1,10 5,10 11,2 15,2"}, lim);  // flat, linear, flat: the clipped characteristic
     sumBox = sum;
     limSign = lim;
-    // the output device's name and format, left of the sum strip with room for it to widen by G.sumGrow
+    // the output device's name, its format and its volume, left of the sum strip with room for it to widen by
+    // G.sumGrow: three lines of 16 px in the strip's G.sumTop + G.sumH = 54 px (plan Section 105.1)
     const out = el("div", "out-device", d);
     place(out, 0, 0, Math.max(geo.sumRight - geo.sumMinW - G.sumGrow - 12, 0), G.sumTop + G.sumH);
-    outLines = [el("div", "small block-text", out), el("div", "small block-text", out)];
+    outLines = [0, 1, 2].map(() => el("div", "small block-text", out));
     if (refit) {
         const w = headWidth();
         if (w !== null && w !== G.bw) {
@@ -1155,11 +1156,13 @@ function showDiagram(m) {
         put(sumBox, "title", `Sum and level limit: ${on ? "the output clips" : "the output does not clip"}; the ` +
             "level limit is set when the engine starts");
         sumBox.setAttribute("aria-label", `Sum and level limit, ${on ? "clipping" : "not clipping"}`);
-        // the device's name, then its state first and its format (ui_audit.md, GEN-8), each with its full text as title
+        // the device's name, then its state first and its format (ui_audit.md, GEN-8), then its volume and mute where
+        // the system gives them (plan Section 105.1), each with its full text as title
         const st = String(o.state || "");
         lineText(outLines[0], o.device);
         lineText(outLines[1], `${st ? st[0].toUpperCase() + st.slice(1) + " · " : ""}${o.rate} Hz, ${o.channels} ` +
                               `channels, ${o.format}, ${outModeName(o)}, buffer ${o.buffer_frames} frames`);
+        lineText(outLines[2], outVolumeText(o.volume));
     } else {
         outClip.last = null;
         limSign.classList.toggle("status-error", false);
@@ -1169,6 +1172,7 @@ function showDiagram(m) {
         sumBox.setAttribute("aria-label", "Sum and level limit, no output stream");
         lineText(outLines[0], "The engine has no output stream");
         lineText(outLines[1], "");
+        lineText(outLines[2], "");
     }
     drawWires();
     // Add: a free tone or source slot is left, or the reason it is not behind the icon beside the button; the inputs'
@@ -2620,25 +2624,25 @@ function parseFrame(buf) {
     return f;
 }
 
-// ---- the output stream's line ---------------------------------------------------------------------------------------
-// The Output panel shows the stream; its device, mode and rate are chosen in the header's Settings dialog (settings.js;
-// framework_plan.md, Section 78).
-const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
+// ---- the output stream's mode and volume -----------------------------------------------------------------------------
+// The diagram's top left shows the output stream (showDiagram); its device, mode and rate are chosen in the header's
+// Settings dialog (settings.js; framework_plan.md, Section 78).
 // the output's mode by the Mode list's name; "ASIO" on an ASIO driver (framework_plan.md, Section 110.19)
 const outModeName = s => (!s ? "" : s.asio ? "ASIO" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
-
-function showOutputStream(m) {
-    const out = m.output;
-    if (!out) {
-        put($("out-line"), "textContent", "No output stream.");
-        put($("out-summary"), "textContent", "none");
-        put($("out-summary"), "title", "No output stream");
-        return;
+// The output's volume as the system applies it, in the words of the main page's Output panel (app.js, volumeText;
+// interfaces.md, Sections 22.1 and 27.4): the level in dB, the slider's position, "slider at 0" below -120 dB, and
+// muted; empty where the system gives no volume, so that the line says nothing it does not know (plan Section 105.1).
+function outVolumeText(v) {
+    if (!v || !v.known) return "";
+    const parts = [];
+    const dbKnown = Number.isFinite(v.db);
+    if (dbKnown && v.db < -120) parts.push("slider at 0");
+    else {
+        if (dbKnown) parts.push((v.db >= 0 ? "+" : "") + v.db.toFixed(2) + " dB");
+        if (Number.isFinite(v.scalar)) parts.push(`slider at ${Math.round(v.scalar * 100)} %`);
     }
-    put($("out-line"), "textContent",
-        `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${outModeName(out)}.`);
-    put($("out-summary"), "textContent", shortName(out.device) + " \u2014 " + outModeName(out));
-    put($("out-summary"), "title", out.device);
+    if (v.mute) parts.push("muted");
+    return parts.length ? "Volume: " + parts.join(", ") : "";
 }
 
 // The Margin bubble's two sentences on ASIO, shown only while the device lists hold an ASIO driver or the output
@@ -2658,7 +2662,6 @@ function showState(m) {
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
     GenMod.update(m);  // the rows' modulation (Section 42.3), which the diagram's modulation boxes show
-    showOutputStream(m);
     showAsioTexts(m);
     showPreviewChannels(m);
     showDiagram(m);

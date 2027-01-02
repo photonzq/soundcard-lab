@@ -4365,3 +4365,12 @@ script, the numbers computed for the chapters, and their commits.
 | `best_interface/record_185_16.py` | 185.16 put at the end of Section 185 and these rows, committed on main through a temporary index with this subsection's text; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |
 | `best_interface/section185_17.md` | The text of plan 185.17, the user's choice K3 as built: the active channels kept on the host, the kept files written by the gateway's program only, and what the program keeps on the computer with its removal; as `commit_185_17.py` puts it into the plan. | Historical |
 | `best_interface/commit_185_17.py` | The change's commit: its files as the working tree holds them, `interfaces.md` as HEAD's text with its two hunks, plan 185.17 and these rows, on main through a temporary index; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check` or `--commit` and the message file. | Historical |
+
+## The Generator page's output volume line (`gen_output_volume/`; plan Section 105.1)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `gen_output_volume/edit_gen_volume.py` | The output's volume and mute as a third line at the Generator diagram's top left, in the main page's words ("Volume: -12.50 dB, slider at 45 %, muted"), empty where the system gives none; the folded Output line and its code removed; generator_page_check, the render check's stand-in volume, interfaces.md 8.1. Idempotent. Argument: the repository root. | Historical |
+| `gen_output_volume/section105_1.md` | The text of plan Section 105.1, as built and checked. | Historical |
+| `gen_output_volume/notes_section105_1.py` | Inserts `section105_1.md` at the end of plan Section 105. Idempotent. Argument: the repository root. | Historical |
+| `gen_output_volume/commit_gen_volume.py` | The commit: the five shared files and the plan rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |

@@ -26182,6 +26182,39 @@ another program closed it. On Windows the E2x2's driver offers stereo devices on
 are reached on Linux. The Linux end-to-end suite (`scripts_archive/linux_port/e2e_suite_linux.sh`) runs every
 `*_check.py` and so this check too; it was run alone here, not yet in the suite.
 
+### 105.1 The output's volume and mute in the diagram's top left, and the folded Output line removed
+
+The user asked for the Generator page to show the output's volume and mute, where the system gives them, with the output
+device's lines at the diagram's top left, and to remove the folded Output line under the diagram, which repeated what
+those lines already say. A page that plays a tone at a known level into a muted or turned-down output otherwise gives no
+sign of it; the main page's Output panel showed the volume, the Generator page did not.
+
+**The third line.** The strip at the diagram's top left, `G.sumTop + G.sumH` = 54 px tall, held two lines of 16 px: the
+device's name, and its state and format ("Running · 48000 Hz, 2 channels, int24-in-32, Exclusive, buffer 9728 frames").
+It now holds a third, the output stream's volume as the system applies it, in the words of the main page's Output panel
+(`volumeText` in `app.js`), for example "Volume: -12.50 dB, slider at 45 %, muted". The level is given in dB with its
+sign and two decimals, the slider's position where the system gives one (Windows' 0 to 1 scale, the ALSA control over
+its range on Linux, the media volume on Android; interfaces.md, Sections 22.1 and 27.4), "slider at 0" for a level below
+-120 dB, and "muted" while the stream is muted. The line is empty where the system gives no volume (`volume.known`
+false) or gives neither a level, a slider nor a mute. Like the other two lines it keeps its height when empty and
+carries its full text as its title, so that nothing below it moves.
+
+**The folded line.** The folded Output line under the diagram (`out-fold`: "Output: Surface Omnisonic Speakers —
+Exclusive" over "48000 Hz, 2 channels, int24-in-32. Mode: Exclusive.") is removed with its code (`showOutputStream` and
+`shortName` in `generator.js`). The Output stream box with the stream's counters stays.
+
+**Checks.** `frontend/checks/generator_page_check.js` counts 29 lines in the diagram (two per row and the output's
+three) and three lines in the strip, and 10 new checks replace those of the folded line: the volume's level and slider,
+muted, full volume ("+0.00 dB"), a level below -120 dB, a level without a slider, a volume the system does not give, a
+stream without volume fields, the device's and the format's lines above the volume, the folded line's absence from the
+page, and the three lines without an output stream. The check passes, and so do all 36 page checks.
+`frontend/checks/generator_render_check.py` gives its stand-in output stream a volume; in a headless Edge at 1600 × 1000
+the third line stands under the format above the first row, the output's lines end at 350 px, left of the sum strip at
+748 px, no line of the diagram is cut by the ellipsis, and the page has no JavaScript error.
+
+**Left as it was.** The main page's Output panel, which already shows the volume, is unchanged. "Muted" is plain text;
+showing it in the caution colour would be a choice for the user.
+
 ## 106. Speech intelligibility from the FRA page's impulse response: the levels it needs and where it appears
 
 The speech transmission index (STI) is the row of Table 29 still to build among the acoustic measurements, and the

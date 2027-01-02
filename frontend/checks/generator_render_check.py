@@ -145,7 +145,9 @@ def state_message():
                 "device": "Speakers (stand-in device)" if direction == "output" else "Microphone (stand-in device)",
                 "state": "running", "share_mode": "shared", "wait_mode": "event", "rate": RATE, "channels": 2,
                 "format": "float32", "buffer_frames": 480, "measured_rate_hz": 48000.02, "session": 1,
-                "counters": counters}
+                "counters": counters,
+                # the system's volume, shown on the output's third line (framework_plan.md, Section 105.1)
+                "volume": {"known": True, "db": -12.5, "scalar": 0.45, "mute": True, "hardware": False, "changes": 0}}
 
     def source(**over):
         s = {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0, "duty": 0.5,
