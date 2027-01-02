@@ -4374,3 +4374,11 @@ script, the numbers computed for the chapters, and their commits.
 | `gen_output_volume/section105_1.md` | The text of plan Section 105.1, as built and checked. | Historical |
 | `gen_output_volume/notes_section105_1.py` | Inserts `section105_1.md` at the end of plan Section 105. Idempotent. Argument: the repository root. | Historical |
 | `gen_output_volume/commit_gen_volume.py` | The commit: the five shared files and the plan rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |
+
+## Pages a browser throttles, freezes or unloads (`hidden_pages/`, plan Section 186)
+
+| Script | What it does | Output |
+|---|---|---|
+| `hidden_pages/fig_hidden_pages.py` | One flow diagram per way of Section 186, with `flow_style.py` and its layout check: the path from the gateway's main loop to the host's files and, through one send queue for each page, to the pages (also the way H1); the main page's rows paused while hidden (H2); the marks of a gap in the spectrogram's rows, as now, a flag after every pause, the rows' times read by the page, the time axis in real time, and the missing rows sent again (G1 to G5); and the ways to keep a page active, as now with the browsers' own means written down, a switch that keeps the screen on, and a switch that keeps a page running in the background (W1 to W3). Arguments: figure names, all without. | Figures 553 to 562, `framework_hidden_pages`, `framework_hidden_no_rows`, `framework_gap_as_now`, `_flag_new`, `_times`, `_real_time`, `_sent_again`, `framework_keep_documented`, `_screen_on`, `_background` (PDFs in `research_records/hidden_pages/local/`, git-ignored) |
+| `hidden_pages/section186.md` | The text of plan Section 186, as `record_section186.py` puts it into the plan; its sources on the browsers are in `research_records/hidden_pages/browser_background_behaviour.md`. | Historical |
+| `hidden_pages/record_section186.py` | Section 186 appended to the plan, this section of the index and the PDF folder in `.gitignore`, committed on main through a temporary index with this folder's scripts, the research record and the ten PNGs; the shared index's entries set last, waiting for its lock. Arguments: the repository's root, `--check`, `--write` or `--commit` and the message file. | Historical |

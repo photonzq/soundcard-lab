@@ -38,6 +38,7 @@ notes/framework/research_records/xspec_simd/local/
 notes/framework/research_records/lockin_benchmarks/local/
 notes/framework/research_records/github_ci/local/
 notes/framework/research_records/best_interface/local/
+notes/framework/research_records/hidden_pages/local/
 notes/framework/research_records/help_texts/local/
 
 # Build trees (the CMake presets put them outside the repository; these catch builds made inside it)
