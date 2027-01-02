@@ -56,6 +56,7 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
         d.mix_channels = kAlsaSharedChannels;
         d.mix_format = FMT_F32;
         d.mix_valid_bits = 32;
+        std::snprintf(d.group, sizeof(d.group), "default");  // one interface, the sound server's (Section 185.3)
     }
     int card = -1;
     int cards = 0;
@@ -87,6 +88,8 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
             std::snprintf(id, sizeof(id), "hw:CARD=%s,DEV=%d", card_id, dev);
             plat_utf8_to_wide(id, d.id, 256);
             std::snprintf(d.name, sizeof(d.name), "%s, %s", card_name, snd_pcm_info_get_name(pi));
+            // a card's PCMs are one interface, run by the card's clock (framework_plan.md, Section 185.3)
+            std::snprintf(d.group, sizeof(d.group), "card:%s", card_id);
         }
         snd_ctl_close(ctl);
     }

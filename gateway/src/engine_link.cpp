@@ -426,7 +426,7 @@ void devices_close(DeviceMap* d) {
     delete d;
 }
 
-bool devices_read(DeviceMap* d, uint64_t* refreshes, std::vector<DeviceRecord>* out) {
+bool devices_read(DeviceMap* d, uint64_t* refreshes, std::vector<DeviceRecord>* out, DeviceStart* start) {
     DeviceListHeader* h = static_cast<DeviceListHeader*>(d->m.base);
     const DeviceRecord* recs = device_list_records(d->m.base);
     for (int attempt = 0; attempt < 1000; ++attempt) {
@@ -435,9 +435,11 @@ bool devices_read(DeviceMap* d, uint64_t* refreshes, std::vector<DeviceRecord>* 
         uint32_t count = h->count;
         if (count > h->capacity) count = h->capacity;
         uint64_t refr = h->refreshes;
+        const DeviceStart st{h->start_choice, h->start_interface, h->start_rate};
         out->assign(recs, recs + count);
         if (seq_read_valid(&h->seq, b)) {
             *refreshes = refr;
+            if (start != nullptr) *start = st;
             return true;
         }
     }

@@ -135,8 +135,14 @@ struct DeviceMap {
 
 DeviceMap* devices_open(const char* name);
 void devices_close(DeviceMap* d);
-// The list (refresh count and records), false if the copy was overtaken too often.
-bool devices_read(DeviceMap* d, uint64_t* refreshes, std::vector<DeviceRecord>* out);
+// How the engine chose its devices at start (device_list.h's header; framework_plan.md, Section 185): choice 1 when
+// the rating of interfaces chose them, with the interface it opened and the rate it asked.
+struct DeviceStart {
+    uint32_t choice = 0, interface_id = 0, rate = 0;
+};
+// The list (refresh count and records, and how the start chose when start is given), false if the copy was
+// overtaken too often.
+bool devices_read(DeviceMap* d, uint64_t* refreshes, std::vector<DeviceRecord>* out, DeviceStart* start = nullptr);
 
 // A fixed-size text field of a shared structure as a string (up to its first zero).
 std::string field_text(const char* p, size_t n);

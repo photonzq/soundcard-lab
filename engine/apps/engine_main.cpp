@@ -25,6 +25,7 @@
 #include "command_ring.h"
 #include "crash_report.h"
 #include "device_list.h"
+#include "device_rank.h"
 #include "engine_dir.h"
 #include "engine_host.h"
 #include "fft.h"
@@ -1414,9 +1415,89 @@ int main(int argc, char** argv) {
             std::printf("device list mapping: %s\n", err);
         }
     }
+    // The best interface at start (framework_plan.md, Sections 185.10 to 185.13): when nothing names a device, an ASIO
+    // driver or a shared mode, the device list's interfaces are rated (device_rank.h) and the first opens, in exclusive
+    // mode or on its ASIO driver, at the highest rate its input and output both accept, unless --rate gives the rate;
+    // an interface that runs in shared mode only opens in shared mode. One that does not open is followed by its next
+    // rate, then by the next interface, then by the default endpoints as before the rating (after the output's
+    // opening, below). Not on Android, whose default devices follow Android's routing (Section 185.9, C6).
+    ShareMode cap_share = o.capture_share, ren_share_start = o.render_share;
+    std::vector<RankedInterface> start_ranked;  // the interfaces as rated at start, best first
+    size_t start_at = 0;                        // the one opened, or being opened
+    uint32_t start_rate = 0;                    // the rate asked of it (Hz; 0: none, as in shared mode)
+    bool start_rated = false;                   // the rating chose the devices
+    const DeviceRecord* start_recs = dev_map.base != nullptr ? device_list_records(dev_map.base) : nullptr;
+    auto start_describe = [&](size_t k) {
+        const RankedInterface& r = start_ranked[k];
+        const char* in_name = r.capture >= 0 ? start_recs[r.capture].name : "(none)";
+        const char* out_name = r.render >= 0 ? start_recs[r.render].name : "(none)";
+        std::printf("best interface, %zu of %zu: input \"%s\", output \"%s\"; %s, %s, %u Hz, %u bits, %u in and %u out "
+                    "channels%s\n",
+                    k + 1, start_ranked.size(), in_name, out_name,
+                    r.capture >= 0 && r.render >= 0 ? "both directions" : "one direction",
+                    r.asio ? "its ASIO driver" : r.exclusive ? "exclusive mode" : "shared mode only", r.rate, r.bits,
+                    r.in_channels, r.out_channels, r.is_default ? ", the system's default" : "");
+    };
+    // The endpoints, the modes and the rate of interface k, asked at `rate` (0: as before); an ASIO driver is opened
+    // here, as --asio opens one, and false means it did not open.
+    auto start_take = [&](size_t k, uint32_t rate) -> bool {
+        const RankedInterface& r = start_ranked[k];
+        start_at = k;
+#ifdef SCM_ASIO
+        if (r.asio) {
+            if (!asio_ok) return false;
+            const char* driver = start_recs[r.first].id + 5;  // "asio:" and the driver's name
+            const double want = o.rate != 0 ? static_cast<double>(o.rate) : static_cast<double>(rate);
+            bool opened = false;
+            asio_ctl.run([&] {
+                opened = asio_stream_open(&asio_stream, driver, asio_ctl.window(), want, o.asio_size, err, sizeof(err));
+            });
+            if (!opened) {
+                std::printf("best interface: the ASIO driver \"%s\" did not open: %s\n", driver, err);
+                return false;
+            }
+            g_asio = &asio_stream;
+            asio_print();
+            // the drivers' records again, the one in use from its open stream, as after a move onto a driver
+            std::vector<DeviceRecord> extra;
+            asio_device_records(&asio_ctl, &asio_stream, &asio_described, &extra, false);
+            device_list_set_extra(dev_map.base, extra.data(), static_cast<uint32_t>(extra.size()), nullptr, nullptr);
+            have_cap_id = have_ren_id = true;
+            start_rate = static_cast<uint32_t>(std::lround(asio_stream.rate));
+            return true;
+        }
+#endif
+        if (r.asio) return false;
+        // a direction the interface lacks takes the default endpoint, as without the rating
+        cap_id[0] = ren_id[0] = 0;
+        if (r.capture >= 0) plat_utf8_to_wide(start_recs[r.capture].id, cap_id, 256);
+        if (r.render >= 0) plat_utf8_to_wide(start_recs[r.render].id, ren_id, 256);
+        have_cap_id = have_ren_id = true;
+        cap_share = r.capture >= 0 && !r.exclusive ? SHARE_SHARED : o.capture_share;
+        ren_share_start = r.render >= 0 && !r.exclusive ? SHARE_SHARED : o.render_share;
+        start_rate = r.exclusive ? (o.rate != 0 ? o.rate : rate) : 0;
+        if (r.exclusive && o.rate == 0) g_rate_req[0] = g_rate_req[1] = rate;
+        return true;
+    };
+#ifndef __ANDROID__
+    if (start_recs != nullptr && o.capture_device < 0 && o.render_device < 0 && o.capture_name[0] == 0 &&
+        o.render_name[0] == 0 && o.asio_driver[0] == 0 && o.capture_share == SHARE_EXCLUSIVE &&
+        o.render_share == SHARE_EXCLUSIVE && !o.no_capture && !o.no_render) {
+        start_ranked = rank_interfaces(start_recs, static_cast<const DeviceListHeader*>(dev_map.base)->count);
+        for (size_t k = 0; k < start_ranked.size() && !start_rated; ++k) {
+            const std::vector<uint32_t> rates = rank_rates(start_recs, start_ranked[k]);
+            start_describe(k);
+            start_rated = start_take(k, rates.empty() ? 0 : rates.front());
+        }
+        if (start_rated && start_rate != 0) std::printf("best interface: opened at %u Hz\n", start_rate);
+    }
+#endif
+    char start_in_err[256] = "";  // the input's reason, when the rating's fallbacks follow
     if (!o.no_capture && have_cap_id) {
-        if (input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err)))
+        if (input_open(&in, &host, o, cap_id, cap_share, o.processing, false, err, sizeof(err)))
             print_stream("input", in.ws);
+        else if (start_rated && !asio_mode())
+            std::snprintf(start_in_err, sizeof(start_in_err), "%s", err);
         else
             std::printf("capture stream: %s; the engine runs without an input; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     }
@@ -1559,11 +1640,76 @@ int main(int argc, char** argv) {
     // An output whose device was lost stays open, its thread ended (plan Section 61): it plays nothing until reopened.
     auto output_running = [&]() { return rslot >= 0 && rend.load() < 0; };
     if (!o.no_render && have_ren_id) {
-        if (render_open(ren_id, o.render_share, err, sizeof(err)))
+        if (render_open(ren_id, ren_share_start, err, sizeof(err)))
             print_stream("output", rs);
+        else if (start_rated && !asio_mode())
+            std::printf("best interface: the output did not open: %s\n", err);
         else
             std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     }
+    // The rating's fallbacks (framework_plan.md, Section 185.6): the interface's next rates, highest first (unless
+    // --rate gives the rate), then the next interfaces at their highest rates (the ASIO drivers among them are left to
+    // the Settings dialog), then the default endpoints as before the rating.
+    if (start_rated && !asio_mode() && (in.slot < 0 || rslot < 0)) {
+        if (start_in_err[0] != 0) std::printf("best interface: the input did not open: %s\n", start_in_err);
+        auto close_both = [&]() {
+            if (in.slot >= 0) input_close(&in, &host);
+            if (rslot >= 0) render_close();
+        };
+        auto open_both = [&]() -> bool {
+            char e1[256] = "", e2[256] = "";
+            const bool a = input_open(&in, &host, o, cap_id, cap_share, o.processing, false, e1, sizeof(e1));
+            const bool b = render_open(ren_id, ren_share_start, e2, sizeof(e2));
+            if (a && b) {
+                print_stream("input", in.ws);
+                print_stream("output", rs);
+                return true;
+            }
+            std::printf("best interface: %s%s%s\n", a ? "" : "the input did not open: ", a ? "" : e1,
+                        b ? "" : (std::string(a ? "" : "; ") + "the output did not open: " + e2).c_str());
+            close_both();
+            return false;
+        };
+        close_both();
+        bool opened = false;
+        if (start_ranked[start_at].exclusive && o.rate == 0) {
+            const std::vector<uint32_t> rates = rank_rates(start_recs, start_ranked[start_at]);
+            for (size_t k = 1; k < rates.size() && !opened; ++k) {
+                std::printf("best interface: trying %u Hz\n", rates[k]);
+                start_take(start_at, rates[k]);
+                opened = open_both();
+            }
+        }
+        for (size_t k = start_at + 1; k < start_ranked.size() && !opened; ++k) {
+            if (start_ranked[k].asio) continue;
+            const std::vector<uint32_t> rates = rank_rates(start_recs, start_ranked[k]);
+            start_describe(k);
+            start_take(k, rates.empty() ? 0 : rates.front());
+            opened = open_both();
+        }
+        if (!opened) {
+            std::printf("best interface: none of the rated interfaces opened; the default endpoints, as before\n");
+            cap_id[0] = ren_id[0] = 0;
+            cap_share = o.capture_share;
+            ren_share_start = o.render_share;
+            g_rate_req[0] = g_rate_req[1] = o.rate;
+            start_at = start_ranked.size();
+            start_rate = 0;
+            if (input_open(&in, &host, o, cap_id, cap_share, o.processing, false, err, sizeof(err)))
+                print_stream("input", in.ws);
+            else
+                std::printf("capture stream: %s; the engine runs without an input; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
+            if (render_open(ren_id, ren_share_start, err, sizeof(err)))
+                print_stream("output", rs);
+            else
+                std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
+        } else if (start_rate != 0) {
+            std::printf("best interface: opened at %u Hz\n", start_rate);
+        }
+    }
+    if (start_rated && dev_map.base != nullptr)
+        device_list_set_start(dev_map.base, 1,
+                              start_at < start_ranked.size() ? start_ranked[start_at].interface_id : 0u, start_rate);
 
     // The input's controls (interfaces.md, Section 28): the gains, their kinds, the microphones and the channel map.
     SharedMapping ic_map;

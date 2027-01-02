@@ -2706,3 +2706,122 @@ void preset_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 }
 
 bool preset_run_going(int page) { return g_loading && page > 0 && g_loading_page == page; }
+
+bool preset_loading() { return g_loading; }
+
+// ---- the interface picked last (framework_plan.md, Section 185.13) --------------------------------------------------
+
+namespace {
+bool g_pick_busy = false;   // the kept interface is being reopened
+std::string g_pick_status;  // what the last start did with it (for the Settings dialog's line)
+uint64_t g_pick_saves = 0;  // saves asked so far: a task writes only the latest one
+
+std::string pick_path() { return path_join(path_join(record_folder(), "settings"), "last_interface.json"); }
+
+// The preset's text holding the audio interface alone, as the state has it now, without its active channels: the
+// pick is the interface, and the channels stay the pages' and the presets' (Section 185.13). "" when the state has
+// neither direction.
+std::string pick_text() {
+    State st;
+    D d = yyjson_mut_doc_new(nullptr);
+    V a = sec_audio(d, st);
+    std::string out;
+    if (a != nullptr) {
+        for (const char* dir : {"input", "output"})
+            if (V v = yyjson_mut_obj_get(a, dir)) yyjson_mut_obj_remove_key(v, "active");
+        V o = yyjson_mut_obj(d);
+        jset_str(d, o, "format", kFormat);
+        jset_int(d, o, "version", kVersion);
+        jset_str(d, o, "program", SCM_PROGRAM_VERSION);
+        jset_str(d, o, "saved_utc", utc_now("%Y-%m-%dT%H:%M:%SZ"));
+        jset_str(d, o, "name", "The interface picked last");
+        jset_str(d, o, "note", "Written by the gateway after each pick in the Settings dialog and reopened at the next "
+                               "start (framework_plan.md, Section 185.13).");
+        V s = yyjson_mut_obj(d);
+        jset_val(d, s, "audio_interface", a);
+        jset_val(d, o, "sections", s);
+        size_t len = 0;
+        yyjson_write_err err;
+        char* text = yyjson_mut_val_write_opts(o, YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_INF_AND_NAN_AS_NULL,
+                                               nullptr, &len, &err);
+        if (text) out = std::string(text, len) + "\n";
+        std::free(text);
+    }
+    yyjson_mut_doc_free(d);
+    return out;
+}
+}  // namespace
+
+void preset_pick_save() {
+#ifndef __ANDROID__  // Android keeps its routing as before (Section 185.9, C6)
+    const uint64_t mine = ++g_pick_saves;
+    gw_spawn([mine]() {
+        // the engine reopens: wait until the directions it has run again, at most 10 s
+        for (int t = 0; t < 50; ++t) {
+            State now;
+            yyjson_val* i = now("/input");
+            yyjson_val* o = now("/output");
+            const bool in_ok = !i || !yyjson_is_obj(i) || str(get(i, "state")) == "running";
+            const bool out_ok = !o || !yyjson_is_obj(o) || str(get(o, "state")) == "running";
+            if (in_ok && out_ok) break;
+            gw_sleep(0.2);
+        }
+        if (mine != g_pick_saves) return;  // a later pick writes its own
+        const std::string text = pick_text();
+        std::string err;
+        if (text.empty()) return;
+        if (!make_dirs(path_join(record_folder(), "settings"), &err) || !write_text(pick_path(), text, &err))
+            gw_log("the interface picked last was not kept: %s", err.c_str());
+    });
+#endif
+}
+
+void preset_pick_reopen() {
+    std::string text;
+    bool too_big = false;
+    if (!read_preset_file(pick_path(), &text, &too_big)) {
+        g_pick_status = "";
+        return;  // no pick kept: the rating's choice stays
+    }
+    yyjson_doc* doc = preset_parse(text);
+    if (doc == nullptr) {
+        g_pick_status = "the file of the interface picked last, settings/last_interface.json, is not JSON";
+        gw_log("%s", g_pick_status.c_str());
+        return;
+    }
+    std::shared_ptr<yyjson_doc> keep(doc, yyjson_doc_free);
+    g_pick_busy = true;
+    g_pick_status = "reopening the interface picked last";
+    gw_spawn([keep]() {
+        PresetLoad how;
+        how.sections = {"audio_interface"};
+        how.start_outputs = false;
+        how.page = 0;
+        how.name = "the interface picked last";
+        std::vector<PresetLine> lines;
+        std::string failed;
+        try {
+            lines = preset_load(yyjson_doc_get_root(keep.get()), how);
+        } catch (const std::exception& e) {
+            failed = e.what();
+        }
+        if (!gw_lock_held()) gw_lock();
+        g_pick_busy = false;
+        std::string said;
+        for (const PresetLine& l : lines) {
+            if (l.kind == "note") continue;
+            std::string t = l.text;
+            const size_t cut = t.find("; the other sections were checked");
+            if (cut != std::string::npos) t.erase(cut);
+            said += (said.empty() ? "" : "; ") + t;
+        }
+        if (!failed.empty()) said += (said.empty() ? "" : "; ") + ("stopped on an error: " + failed);
+        g_pick_status = said.empty() ? "the interface picked last: nothing to reopen" : said;
+        gw_log("at start, the interface picked last: %s", g_pick_status.c_str());
+        G->state_dirty = true;
+    });
+}
+
+bool preset_pick_busy() { return g_pick_busy; }
+
+std::string preset_pick_status() { return g_pick_status; }

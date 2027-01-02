@@ -367,6 +367,10 @@ body.splitter-dragging-h { cursor: row-resize; -webkit-user-select: none; user-s
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* The Settings dialog's line of how the engine chose the devices at start (framework_plan.md, Section 185): the
+   text cut to one line, its information icon always at the line's end. */
+.start-line { display: flex; align-items: center; gap: 4px; min-height: 16px; margin: 4px 0; }
+.start-line > .msg-line { flex: 1 1 auto; min-width: 0; }
 .msg-line-2 {
     min-height: 32px;
     display: -webkit-box;

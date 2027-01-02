@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "civetweb.h"
+#include "device_rank.h"
 #include "gw.h"
 #include "modules.h"
 #include "preset.h"
@@ -447,7 +448,16 @@ static void read_devices() {
         close_devices();
         if (!name.empty()) {
             G->devices = devices_open(name.c_str());
-            if (G->devices != nullptr) G->devices_name = name;  // else tried again at the next check
+            if (G->devices != nullptr) {
+                G->devices_name = name;  // else tried again at the next check
+                // an engine that chose its devices by the rating of interfaces at its start: the interface the user
+                // picked last is reopened where it is present (framework_plan.md, Section 185.13), once per engine,
+                // whose list's name holds its process and start time
+                uint64_t refreshes = 0;
+                std::vector<DeviceRecord> recs;
+                DeviceStart start;
+                if (devices_read(G->devices, &refreshes, &recs, &start) && start.choice == 1) preset_pick_reopen();
+            }
         }
     }
 }
@@ -789,8 +799,21 @@ static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* outs = yyjson_mut_arr(d);
     uint64_t refreshes = 0;
     std::vector<DeviceRecord> recs;
-    if (G->devices != nullptr && devices_read(G->devices, &refreshes, &recs)) {
-        for (const DeviceRecord& r : recs) {
+    DeviceStart start;
+    if (G->devices != nullptr && devices_read(G->devices, &refreshes, &recs, &start)) {
+        // each record's place in its direction's list by the rating of interfaces (device_rank.h; framework_plan.md,
+        // Section 185.10), which the Settings dialog's lists follow; on Android the list's own order, as before (C6)
+        const uint32_t nrec = static_cast<uint32_t>(recs.size());
+        const std::vector<RankedInterface> ranked = rank_interfaces(recs.data(), nrec);
+#ifdef __ANDROID__
+        std::vector<int> order(nrec);
+        for (uint32_t i = 0, in = 0, out = 0; i < nrec; ++i)
+            order[i] = static_cast<int>(recs[i].direction == 0 ? in++ : out++);
+#else
+        const std::vector<int> order = rank_order(recs.data(), nrec, ranked);
+#endif
+        for (uint32_t i = 0; i < nrec; ++i) {
+            const DeviceRecord& r = recs[i];
             yyjson_mut_val* o = yyjson_mut_obj(d);
             jset_str(d, o, "direction", r.direction == 0 ? "input" : "output");
             jset_str(d, o, "id", field_text(r.id, sizeof(r.id)));
@@ -814,12 +837,29 @@ static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
                 yyjson_mut_arr_append(sizes, yyjson_mut_sint(d, n));
             jset_val(d, o, "sizes", sizes);
             jset_int(d, o, "preferred_size", r.asio_preferred_size);
+            // what the rating reads (framework_plan.md, Section 185): the formats and the most channels accepted in
+            // exclusive mode among those tried, the interface the endpoint belongs to, and its place in the list
+            yyjson_mut_val* formats = yyjson_mut_arr(d);
+            for (uint32_t f = 1; f < 6; ++f)
+                if (r.format_bits & (1u << f)) yyjson_mut_arr_append(formats, yyjson_mut_str(d, kFormats[f]));
+            jset_val(d, o, "formats", formats);
+            jset_int(d, o, "max_channels", r.max_channels);
+            jset_int(d, o, "interface", r.interface_id);
+            jset_int(d, o, "order", order[i]);
             yyjson_mut_arr_append(r.direction == 0 ? ins : outs, o);
         }
     }
     jset_val(d, v, "inputs", ins);
     jset_val(d, v, "outputs", outs);
     jset_int(d, v, "refreshes", static_cast<int64_t>(refreshes));
+    // how the engine chose its devices at start (framework_plan.md, Sections 185.11 and 185.13): by the rating, the
+    // interface it opened and the rate it asked, and what the gateway did with the interface picked last
+    yyjson_mut_val* sv = yyjson_mut_obj(d);
+    jset_bool(d, sv, "rated", start.choice == 1);
+    jset_int(d, sv, "interface", start.interface_id);
+    jset_int(d, sv, "rate", start.rate);
+    jset_str(d, sv, "kept", preset_pick_status());
+    jset_val(d, v, "start", sv);
     jset_val(d, m, "devices", v);
 }
 

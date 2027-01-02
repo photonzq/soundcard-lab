@@ -55,3 +55,16 @@ bool preset_handle(const char* kind, const Msg* m);
 void preset_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 // Whether a preset's load that the page asked for still runs (framework_plan.md, Section 50.9).
 bool preset_run_going(int page);
+// Whether any preset's load runs, whoever asked for it.
+bool preset_loading();
+
+// The interface the user picked last in the Settings dialog (framework_plan.md, Section 185.13), kept in the data
+// folder as settings/last_interface.json, a preset whose only section is the audio interface, its active channels
+// left out. preset_pick_save, after a pick the engine did: once the streams run (in a task, at most 10 s), the file
+// is written. preset_pick_reopen, when an engine chose its devices by the rating at its start: the kept interface is
+// reopened where it is present, as a preset's step does, and the rating's choice stays where it is not.
+// preset_pick_busy while that reopening runs (its reopenings are no picks); preset_pick_status says what it did.
+void preset_pick_save();
+void preset_pick_reopen();
+bool preset_pick_busy();
+std::string preset_pick_status();

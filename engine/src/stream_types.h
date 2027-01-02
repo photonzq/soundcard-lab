@@ -109,6 +109,10 @@ struct DeviceInfo {
     uint32_t mix_valid_bits;
     uint64_t default_period_100ns;
     uint64_t min_period_100ns;
+    // The key of the interface the endpoint belongs to, whose endpoints one clock serves (framework_plan.md, Section
+    // 185): Windows' container ID, "card:" and the card's identifier for a Linux card's PCM, "default" for the
+    // sound server's or AAudio's default; empty: the endpoint is an interface of its own.
+    char group[64];
 };
 
 struct FormatSupport {

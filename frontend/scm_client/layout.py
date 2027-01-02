@@ -79,16 +79,19 @@ STATE_RECORD_FIELDS = 8
 # The device list mapping (engine/src/device_list.h; interfaces.md, Section 17.6).
 MAGIC_DEVICES = b"SCMDEV01"
 DEVICES_VERSION = 2  # version 2 adds the backend and an ASIO driver's buffer sizes (framework_plan.md, Section 110.19)
+# start_choice, start_interface and start_rate (framework_plan.md, Section 185) in the words that were reserved
 DEVICE_LIST_HEADER = _struct([
     ("magic", "S8", 0), ("layout_version", "<u4", 8), ("capacity", "<u4", 12), ("count", "<u4", 24),
-    ("refreshes", "<u8", 32)], 64)
+    ("start_choice", "<u4", 28), ("refreshes", "<u8", 32), ("start_interface", "<u4", 40),
+    ("start_rate", "<u4", 44)], 64)
 DEVICE_LIST_SEQ = 16
 DEVICE_LIST_COUNT = 24  # the sequence count covers everything from here to the end of the records
 DEVICE_RECORD = _struct([
     ("direction", "<u4", 0), ("is_default", "<u4", 4), ("mix_rate", "<u4", 8), ("mix_channels", "<u4", 12),
     ("mix_format", "<u4", 16), ("exclusive_formats", "<u4", 20), ("in_use", "<u4", 24), ("exclusive_rates", "<u4", 28),
     ("id", "S256", 32), ("name", "S128", 288), ("backend", "<u4", 416), ("asio_min_size", "<i4", 420),
-    ("asio_max_size", "<i4", 424), ("asio_preferred_size", "<i4", 428), ("asio_granularity", "<i4", 432)], 448)
+    ("asio_max_size", "<i4", 424), ("asio_preferred_size", "<i4", 428), ("asio_granularity", "<i4", 432),
+    ("format_bits", "<u4", 436), ("max_channels", "<u4", 440), ("interface_id", "<u4", 444)], 448)
 # DEVICE_RECORD["backend"]: the system's audio interface (WASAPI, ALSA) or an ASIO driver (device_list.h, DeviceBackend).
 DEVICE_BACKENDS = {0: "system", 1: "asio"}
 # The rates of DEVICE_RECORD["exclusive_rates"], bit k for DEVICE_RATES[k] (engine/src/device_list.h, kDeviceRates).

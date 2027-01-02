@@ -41,7 +41,14 @@ struct DeviceRecord {
     int32_t asio_max_size;        // known (a driver not described, or not ASIO)
     int32_t asio_preferred_size;
     int32_t asio_granularity;     // -1: every power of two from the smallest to the largest; 0: one size; above 0: steps
-    uint32_t reserved[3];
+    // What the rating of interfaces reads (framework_plan.md, Section 185), in the three words that were reserved here:
+    // readers that do not know them read no field there, and the layout's version stays 2.
+    uint32_t format_bits;   // bit f: SampleFormat f (sample.h) accepted in exclusive mode among those tried (0: none
+                            // known); an ASIO driver's int32 or float32, from its channels' sample types
+    uint32_t max_channels;  // the most channels accepted in exclusive mode among those tried (0: none known); an ASIO
+                            // driver's inputs or outputs
+    uint32_t interface_id;  // the records with one number (from 1) are one interface, served by one clock: a Windows
+                            // container, a Linux card, an ASIO driver (0: none known)
 };
 static_assert(sizeof(DeviceRecord) == 448, "DeviceRecord layout");
 
@@ -51,9 +58,14 @@ struct DeviceListHeader {
     uint32_t capacity;          // records the mapping holds
     std::atomic<uint64_t> seq;  // sequence count over everything after it
     uint32_t count;             // records in use
-    uint32_t reserved;
+    // How the engine chose its devices at start (framework_plan.md, Section 185), in the words that were reserved and
+    // padding here: 1 when the rating of interfaces chose them (nothing named a device, an ASIO driver or a shared
+    // mode), 0 otherwise; the interface_id it opened and the rate it asked (0: none).
+    uint32_t start_choice;
     uint64_t refreshes;         // lists written so far
-    uint8_t pad[24];
+    uint32_t start_interface;
+    uint32_t start_rate;
+    uint8_t pad[16];
 };
 static_assert(sizeof(DeviceListHeader) == 64, "DeviceListHeader layout");
 
@@ -88,3 +100,5 @@ void device_list_mark(void* base, const wchar_t* capture_in_use, const wchar_t* 
 // used (framework_plan.md, Section 110.20).
 void device_list_set_extra(void* base, const DeviceRecord* extra, uint32_t n_extra, const wchar_t* capture_in_use,
                            const wchar_t* render_in_use);
+// The header's start_choice, start_interface and start_rate, under the sequence count (framework_plan.md, Section 185).
+void device_list_set_start(void* base, uint32_t choice, uint32_t interface_id, uint32_t rate);

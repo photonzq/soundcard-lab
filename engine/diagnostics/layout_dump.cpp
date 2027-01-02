@@ -68,12 +68,14 @@ int main() {
     begin("DeviceListHeader", sizeof(DeviceListHeader));
     F(DeviceListHeader, magic); F(DeviceListHeader, layout_version); F(DeviceListHeader, capacity);
     F(DeviceListHeader, seq); F(DeviceListHeader, count); F(DeviceListHeader, refreshes);
+    F(DeviceListHeader, start_choice); F(DeviceListHeader, start_interface); F(DeviceListHeader, start_rate);
     end();
     begin("DeviceRecord", sizeof(DeviceRecord));
     F(DeviceRecord, direction); F(DeviceRecord, is_default); F(DeviceRecord, mix_rate); F(DeviceRecord, mix_channels);
     F(DeviceRecord, mix_format); F(DeviceRecord, exclusive_formats); F(DeviceRecord, in_use); F(DeviceRecord, exclusive_rates); F(DeviceRecord, id);
     F(DeviceRecord, name); F(DeviceRecord, backend); F(DeviceRecord, asio_min_size); F(DeviceRecord, asio_max_size);
     F(DeviceRecord, asio_preferred_size); F(DeviceRecord, asio_granularity);
+    F(DeviceRecord, format_bits); F(DeviceRecord, max_channels); F(DeviceRecord, interface_id);
     end();
     begin("EventRingHeader", sizeof(EventRingHeader));
     F(EventRingHeader, capacity); F(EventRingHeader, mask); F(EventRingHeader, count);

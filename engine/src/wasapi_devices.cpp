@@ -17,6 +17,11 @@ static const GUID kSubtypePcm = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 
 static const GUID kSubtypeFloat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
                                           14};
+// PKEY_Device_ContainerId (functiondiscoverykeys_devpkey.h), as wasapi_stream.cpp reads it for the duplex mode: one
+// GUID for every endpoint of one physical device, the computer's own devices sharing the computer's container
+// (framework_plan.md, Section 185.3).
+static const PROPERTYKEY kContainerId = {{0x8C7ED206, 0x3F8A, 0x4827, {0xB3, 0xAB, 0xAE, 0x9E, 0x1F, 0xAE, 0xFC, 0x6C}},
+                                         2};
 
 template <typename T> static void release(T** p) {
     if (*p) {
@@ -111,6 +116,15 @@ int wasapi_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen
             PROPVARIANT v;
             PropVariantInit(&v);
             if (SUCCEEDED(props->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR) to_utf8(v.pwszVal, d->name, 128);
+            PropVariantClear(&v);
+            // the interface's key: the container's GUID as text (device_list.cpp numbers the keys)
+            PropVariantInit(&v);
+            if (SUCCEEDED(props->GetValue(kContainerId, &v)) && v.vt == VT_CLSID && v.puuid != nullptr) {
+                const GUID& g = *v.puuid;
+                std::snprintf(d->group, sizeof(d->group), "%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                              static_cast<unsigned long>(g.Data1), g.Data2, g.Data3, g.Data4[0], g.Data4[1], g.Data4[2],
+                              g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+            }
             PropVariantClear(&v);
         }
         if (SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client)))) {

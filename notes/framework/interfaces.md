@@ -6025,7 +6025,8 @@ page can move either to another endpoint while the engine runs:
    bytes, and the friendly `name`, 128 bytes, both UTF-8; since version 2 (`framework_plan.md`, Section 110.20)
    `backend` at 416, 0 for the system's endpoints and 1 for an ASIO driver, the driver's buffer sizes in frames
    `asio_min_size`, `asio_max_size`, `asio_preferred_size` and `asio_granularity` at 420 to 432, 32-bit signed as
-   `ASIOGetBufferSize` gives them (0 when not known), and three reserved words). In a build with ASIO the drivers
+   `ASIOGetBufferSize` gives them (0 when not known), and the three words of item 4 at 436 to 444, reserved before).
+   In a build with ASIO the drivers
    follow the system's endpoints, each in both directions under the identifier `asio:` followed by its name in the
    registry, with its rate in `mix_rate`, its inputs or outputs in `mix_channels` and the rates it accepts in
    `exclusive_rates`; the engine describes each driver once, at start-up, and a refresh loads only drivers not
@@ -6083,6 +6084,40 @@ page can move either to another endpoint while the engine runs:
    that lists the devices again, and the engine's reply. Each folds to its title and the device with its mode. Since
    plan Section 78 the lists, the button and the reply are in the header's Settings dialog (Section 9.7), on every
    page; the panels keep the stream's line and their summaries.
+
+4. **The best interface at start** (`framework_plan.md`, Sections 185.10 to 185.13). The probe's answers are kept
+   in the three words of each record that were reserved, so the layout keeps version 2: `format_bits` at 436 (bit f
+   for each `SampleFormat` f accepted in exclusive mode among those tried; an ASIO driver's int32 or float32),
+   `max_channels` at 440 (the most channels accepted among those tried; a driver's inputs or outputs) and
+   `interface_id` at 444 (records with one number, from 1, are one interface: a Windows endpoint's container ID,
+   `PKEY_Device_ContainerId`, a Linux card, the sound server's `default`, an ASIO driver; 0 when not known). The probe
+   now keeps up to 2048 answers an endpoint, so that the largest channel count tried is among them. The header's
+   word at 28 that was reserved is `start_choice`, 1 when the rating chose the devices at start, and its padding at
+   40 and 44 holds `start_interface`, the interface opened, and `start_rate`, the rate asked (Hz; 0 in shared mode or
+   when none), all under the sequence count.
+   The rating is `engine/src/device_rank.h`, which the engine and the gateway both take: the records grouped by
+   `interface_id`; each direction's endpoint in an interface its default, else the one with the highest exclusive
+   rate, else the first listed; the interfaces compared by both directions, then exclusive mode or an ASIO driver
+   above shared mode only, the highest rate both directions accept, the most bits (int32 32; int24, int24-in-32 and
+   float32 24; int16 16), the most input and then output channels, an ASIO driver at a tie, the system's default,
+   and the list's order.
+   At start, when no `--capture-device`, `--render-device`, `--asio` or shared mode is given (and neither direction
+   is left out), the engine opens the first interface after the probe, in exclusive mode at the highest rate its two
+   directions accept unless `--rate` gives one, an ASIO driver as `--asio` would, and an interface that runs in
+   shared mode only in shared mode. If it does not open, the engine tries its next rates, then the next interfaces
+   at their highest rates (not the ASIO drivers among them), then the default endpoints as before. Each step is a
+   console line beginning "best interface". Not on Android, whose defaults follow Android's routing.
+   The gateway's device objects gain `formats` (the names of `format_bits`), `max_channels`, `interface` and `order`,
+   the device's place in its direction's list by the rating, from 0 (on Android the list's own order); the Settings
+   dialog orders its lists by it. The `devices` object gains `start`: `rated`, `interface`, `rate` and `kept`, what
+   the gateway did with the interface picked last, as one line of text.
+   **The interface picked last** is kept in the data folder as `settings/last_interface.json`, a preset
+   (`preset_file_format.md`) whose only section is `audio_interface`, without its active channels. The gateway
+   writes it after the engine did a reopen that a page asked for with the `input` or `output` message, once the
+   streams run (at most 10 s); a preset's reopenings and its own at start do not write it. When the gateway opens
+   the device list of an engine whose `start_choice` is 1, it loads that file's audio interface as a preset's load
+   does: a device present reopens, with its mode, rate and buffer, and one absent leaves the rating's choice. Not on
+   Android. Check: `engine/diagnostics/device_rank_check.cpp`, the rules on made-up lists, among them Table 424's.
 
 Checks: `page_logic_check.js` (the dropdowns, the messages, the confirmation before the output changes),
 `page_render_check.py` (the dropdowns in a browser, the endpoints in use selected) and

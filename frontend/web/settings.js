@@ -229,6 +229,20 @@
                 "buffering in Android's mixer, so less latency. Unticked, it opens in Android's ordinary mode, with " +
                 "larger buffers that are easier on the battery. Changing it reopens the shared streams that are " +
                 "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
+            // how the engine chose the devices at start (framework_plan.md, Sections 185.10 to 185.13), on a line
+            // of its own that keeps its room when empty
+            '<p class="small start-line"><span id="dev-start" class="msg-line"></span>' + info("dev-start-about",
+                nText("When the engine starts with no device named, it rates the interfaces it finds and opens the " +
+                      "best, at the highest rate its input and output both accept.") +
+                nHead("The rating") +
+                nItem("An interface with an input and an output comes first, then one that opens in exclusive " +
+                      "mode or on its ASIO driver.") +
+                nItem("Then the highest rate, the most bits, the most input channels and the most output " +
+                      "channels, as the drivers state them; at a tie an ASIO driver, then the system's default.") +
+                nItem("The device lists above are in that order, the best first.") +
+                nHead("Your pick") +
+                nItem("A device, mode, rate or buffer chosen here is kept, and the next start reopens it when it " +
+                      "is plugged in; otherwise the best interface stays."), "info-wide") + '</p>' +
             '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
             '<button type="button" id="in-reopen" disabled>Open input</button>' +
             '<button type="button" id="out-reopen" disabled>Open output</button>' +
@@ -422,11 +436,14 @@
     const isAsio = d => !!d && d.backend === "asio";
     const deviceLabel = d => (isAsio(d) ? "ASIO: " + d.name : d.name + (d.default ? " (default)" : ""));
     const deviceKey = {};
+    // The devices in the order of the rating of interfaces, the best first (the device list's `order`; framework_plan.md,
+    // Section 185.10); a list without it keeps its own order.
+    const ranked = list => list.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     function fillDevices(select, list) {
-        const key = JSON.stringify(list.map(d => [d.id, d.name, d.default, d.backend]));
+        const key = JSON.stringify(list.map(d => [d.id, d.name, d.default, d.backend, d.order]));
         if (key !== deviceKey[select.id] && document.activeElement !== select) {
             select.innerHTML = "";
-            for (const d of list) select.add(new Option(deviceLabel(d), d.id));
+            for (const d of ranked(list)) select.add(new Option(deviceLabel(d), d.id));
             deviceKey[select.id] = key;
         }
         const used = list.find(d => d.in_use);
@@ -549,6 +566,23 @@
                 for (const o of outMode.options) if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
         }
         for (const o of outMode.options) if (o.value === "asio") { put(o, "hidden", !outAsio); put(o, "disabled", !outAsio); }
+        // the start's line: the interface the rating opened, by its endpoints' names, and what became of the pick
+        // kept from the last run (framework_plan.md, Sections 185.11 and 185.13)
+        const st = dv.start, line = $("dev-start");
+        let said = "";
+        if (st && st.rated) {
+            const names = [];
+            for (const list of [dv.inputs || [], dv.outputs || []]) {
+                const d = ranked(list).find(x => x.interface === st.interface && st.interface > 0);
+                const label = d ? (isAsio(d) ? "ASIO: " + d.name : "\u201c" + d.name + "\u201d") : "";
+                if (label && !names.includes(label)) names.push(label);
+            }
+            said = "At start: " + (names.length ? names.join(" and ") + ", the best interface found"
+                                              : "the default devices, as no rated interface opened") +
+                   (st.rate ? ", at " + rateLabel(st.rate) : "") + (st.kept ? " \u00b7 " + st.kept : "");
+        }
+        put(line, "textContent", said);
+        put(line, "title", said);
         // the logo's file asked for when the logo first shows, so never in a build without ASIO (Section 110.22)
         const asioListed = anyAsio(dv), logo = $("asio-logo");
         if (asioListed && !logo.src) logo.src = logo.dataset.src;

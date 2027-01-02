@@ -44,6 +44,7 @@ add_engine_diagnostic(asio_core_checks engine_core)
 # Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 63).
 add_engine_diagnostic(floor_flicker_tool engine_test_source)
 add_engine_diagnostic(platform_checks engine_platform)
+add_engine_diagnostic(device_rank_check engine_core)  # the rating of interfaces (framework_plan.md, Section 185)
 add_engine_diagnostic(layout_dump engine_platform)
 # The input's controls (interfaces.md, Section 28.8): the parsers against the Linux test machine's saved data, the
 # messages, and on POSIX the running of outside tools.
@@ -54,7 +55,15 @@ if(NOT WIN32)
     target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
 endif()
 add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fft_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks correlation_checks triggered_average_checks meters_checks pass_checks zoom_checks mod_checks filter_feed_tool asio_core_checks
-                  floor_flicker_tool platform_checks layout_dump input_controls_checks)
+                  floor_flicker_tool platform_checks layout_dump input_controls_checks device_rank_check)
+# The same rating on this computer's own devices: the engine's probe at start, no stream opened (Section 185.14).
+if(WIN32)
+    add_engine_diagnostic(device_rank_tool engine_win)
+    add_dependencies(diagnostics device_rank_tool)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_engine_diagnostic(device_rank_tool engine_linux)
+    add_dependencies(diagnostics device_rank_tool)
+endif()
 
 if(WIN32)
     add_engine_diagnostic(device_lister engine_win)

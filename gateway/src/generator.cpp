@@ -18,6 +18,7 @@
 #include "defaults.h"
 #include "gen_commands.h"
 #include "generator.h"
+#include "preset.h"  // the interface picked last (framework_plan.md, Section 185.13)
 #include "gw.h"
 #include "modules.h"
 #include "record_files.h"
@@ -1440,6 +1441,9 @@ static void input_message(const Msg* m) {
         // without a rate or a buffer the command has no args, as before (the engine reads them as 0)
         r = rate != 0 || buffer != 0 ? gw_cmd(CMD_INPUT_REOPEN, 0, {rate, buffer}, {mode}, device.c_str(), 10.0)
                                      : gw_cmd(CMD_INPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+        // a pick of the Settings dialog, kept for the next start (framework_plan.md, Section 185.13); a preset's
+        // reopening, or the kept pick's own at start, is no pick
+        if (cmd_ok(&r) && !preset_loading() && !preset_pick_busy()) preset_pick_save();
     } else if (action == "sysfx_off") {
         yyjson_val* c = mget(m, "consent");
         if (!(c != nullptr && yyjson_is_true(c))) {  // the page asks the user first; without the answer, nothing happens
@@ -1507,6 +1511,7 @@ static void output_message(const Msg* m) {
     CmdResult r = rate != 0 || buffer != 0
                       ? gw_cmd(CMD_OUTPUT_REOPEN, 0, {rate, buffer}, {mode}, device.c_str(), 10.0)
                       : gw_cmd(CMD_OUTPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+    if (cmd_ok(&r) && !preset_loading() && !preset_pick_busy()) preset_pick_save();  // as for the input
     outputs_off(true);
     G->output_message = reply_or_status(r);
 }

@@ -85,6 +85,7 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
     plat_utf8_to_wide("default", d.id, 256);
     std::snprintf(d.name, sizeof(d.name), "Default %s", capture ? "input" : "output");
     d.is_default = true;
+    std::snprintf(d.group, sizeof(d.group), "default");  // Android's routing, one interface (Section 185.3)
     int n = 1;
     AndroidDevice reported[32];
     const int got = android_reports_devices(capture, reported, max - 1 < 32 ? max - 1 : 32);
