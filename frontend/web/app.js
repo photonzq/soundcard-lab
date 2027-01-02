@@ -1481,7 +1481,8 @@ function sgAddRows(buf) {
     }
     bgCheckSpectrogram();  // rows of other FFT settings or another channel than the background's (Section 172)
     // With the tab hidden nothing is drawn, so the rows are kept with their maxima alone and the first draw after the
-    // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice).
+    // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice). Rows come to a
+    // hidden tab only while the 3D window is open (sendViews; Section 186.5).
     const painted = sg.key !== "" && sgramPlot.visible && !document.hidden;
     for (let j = 0; j < nrows; j++) {
         const o = sg.head * bins, d0 = j * bins;
@@ -2421,19 +2422,22 @@ function sendSpectrogram() {
 }
 
 // While the tab is hidden nothing is drawn, so the views of which a page shows only the newest frame are not asked
-// for: the scope, its persistence and the spectrum. The spectrogram keeps coming, since its rows build its picture, and
-// so does the readout. When the tab shows again the gateway sends each view's newest frame at once (Section 8); the
-// engine counts every trace into the persistence meanwhile.
+// for: the scope, its persistence and the spectrum. Nor are the spectrogram's rows, so that a hidden page spares its
+// client their traffic and keeping (framework_plan.md, Section 186.5, the way H2, the user's choice): the picture keeps
+// the rows it had, and the time hidden shows as a gap, which the break flag of the first rows after the pause marks and
+// whose length the rows' times give (Section 186.6, the ways G2 and G3). The readout keeps coming. When the tab shows
+// again the gateway sends each view's newest frame at once (Section 8) and the rows from then on; the engine counts
+// every trace into the persistence meanwhile.
 // While the X-Y window is open the scope's traces are asked for with the tab hidden too, since the window draws
 // them, and its picture (xy_persist) while its grading is on (Section 33); not while the window itself is hidden, which
 // draws neither, its grading staying on in the engine (framework_plan.md, Section 156.18). While the 3D waterfall
-// window is open, hidden or not, the spectrogram's rows are asked for with the spectrogram unticked too, since the
-// window builds its stack from them (Section 35).
+// window is open, hidden or not, the spectrogram's rows are asked for with the spectrogram unticked or the tab hidden
+// too, since the window builds its stack from them (Section 35).
 function sendViews() {
     const shown = !document.hidden;
     send({type: "views", scope: (shown && $("show-scope").checked) || xyShown(), spectrum: shown && $("show-spectrum").checked,
-          spectrogram: $("show-spectrogram").checked || wfOpen(), persist: shown && $("show-scope").checked, readout: true,
-          xy_persist: xyGrade !== null && xyShown()});
+          spectrogram: (shown && $("show-spectrogram").checked) || wfOpen(), persist: shown && $("show-scope").checked,
+          readout: true, xy_persist: xyGrade !== null && xyShown()});
 }
 document.addEventListener("visibilitychange", () => { if (synced) sendViews(); });
 

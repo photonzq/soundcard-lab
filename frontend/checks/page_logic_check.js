@@ -3644,19 +3644,23 @@ console.log("persistence pictures");
     elements.persist.value = "off";
     fire("persist");
 
-    // The tab hidden: no scope, persistence or spectrum frames asked for; the spectrogram and the readout still.
+    // The tab hidden: no scope, persistence, spectrum or, with no 3D window open, spectrogram rows asked for
+    // (framework_plan.md, Section 186.5, the way H2); the readout still.
+    const wasSg = elements["show-spectrogram"].checked;
+    elements["show-spectrogram"].checked = true;
     sandbox.document.hidden = true;
     docEvent("visibilitychange");
     let vm1 = sent.filter(m => m.type === "views").pop();
-    check(`hidden tab: the scope, persistence and spectrum not asked for, the spectrogram and readout as before (${JSON.stringify(vm1)}; 1 = yes)`,
-          !vm1.scope && !vm1.persist && !vm1.spectrum && vm1.spectrogram === elements["show-spectrogram"].checked &&
+    check(`hidden tab: the scope, persistence, spectrum and spectrogram not asked for, the readout still (${JSON.stringify(vm1)}; 1 = yes)`,
+          !vm1.scope && !vm1.persist && !vm1.spectrum && vm1.spectrogram === false && !run("wfOpen()") &&
           vm1.readout ? 1 : 0, 1, 0);
     sandbox.document.hidden = false;
     docEvent("visibilitychange");
     vm1 = sent.filter(m => m.type === "views").pop();
-    check(`shown again: the views as the panels say (${JSON.stringify(vm1)}; 1 = yes)`,
+    check(`shown again: the views as the panels say, the spectrogram's rows too (${JSON.stringify(vm1)}; 1 = yes)`,
           vm1.scope === elements["show-scope"].checked && vm1.persist === elements["show-scope"].checked &&
-          vm1.spectrum === elements["show-spectrum"].checked ? 1 : 0, 1, 0);
+          vm1.spectrum === elements["show-spectrum"].checked && vm1.spectrogram === true ? 1 : 0, 1, 0);
+    elements["show-spectrogram"].checked = wasSg;
 }
 
 // ---- the tone generator's frequency knob (knob.js; interfaces.md, Section 8.8) ---------------------------------------
@@ -4413,6 +4417,13 @@ console.log("the 3D waterfall window");
           xyOpened.at(-1).name === "scm-waterfall" ? 1 : 0, 1, 0);
     check("3D waterfall: opened, the spectrogram's rows asked for with the spectrogram unticked (1 = yes)",
           lastSent("views").spectrogram === true ? 1 : 0, 1, 0);
+    // with the tab hidden too (framework_plan.md, Section 186.5, the way H2): the window builds its stack from the rows
+    sandbox.document.hidden = true;
+    run("sendViews()");
+    check("3D waterfall open, the main page's tab hidden: the rows still asked for, for the window (1 = yes)",
+          lastSent("views").spectrogram === true ? 1 : 0, 1, 0);
+    sandbox.document.hidden = false;
+    run("sendViews()");
     const n0 = posts("scm-wf-rows").length;
     deliver(rowsFrame(3, [0, 1, 0], r => -100 + r));
     const rp = posts("scm-wf-rows").at(-1);
